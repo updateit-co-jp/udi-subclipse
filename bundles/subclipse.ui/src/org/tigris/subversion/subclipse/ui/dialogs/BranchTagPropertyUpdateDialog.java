@@ -14,7 +14,6 @@ import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.events.FocusListener;
-import org.eclipse.swt.events.ModifyEvent;
 import org.eclipse.swt.events.ModifyListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -117,15 +116,7 @@ public class BranchTagPropertyUpdateDialog extends SvnDialog {
     branchButton.setLayoutData(data);
     branchButton.setSelection(newAlias.isBranch());
 
-    ModifyListener modifyListener =
-        new ModifyListener() {
-          public void modifyText(ModifyEvent e) {
-            okButton.setEnabled(
-                revisionText.getText().trim().length() > 0
-                    && nameText.getText().trim().length() > 0
-                    && pathText.getText().trim().length() > 0);
-          }
-        };
+    ModifyListener modifyListener = e -> okButton.setEnabled(canApply());
 
     revisionText.addModifyListener(modifyListener);
     nameText.addModifyListener(modifyListener);
@@ -154,17 +145,27 @@ public class BranchTagPropertyUpdateDialog extends SvnDialog {
     return composite;
   }
 
+  private boolean canApply() {
+    return Alias.parseRevision(revisionText.getText()) > 0
+        && !nameText.getText().trim().isEmpty()
+        && !pathText.getText().trim().isEmpty();
+  }
+
   protected void okPressed() {
+    if (!canApply()) return;
+    newAlias.setRevision(Alias.parseRevision(revisionText.getText()));
     newAlias.setBranch(branchButton.getSelection());
     newAlias.setName(nameText.getText().trim());
     newAlias.setRelativePath(pathText.getText().trim());
-    newAlias.setRevision(Integer.parseInt(revisionText.getText().trim()));
     super.okPressed();
   }
 
   protected Button createButton(Composite parent, int id, String label, boolean defaultButton) {
     Button button = super.createButton(parent, id, label, defaultButton);
-    if (id == IDialogConstants.OK_ID) okButton = button;
+    if (id == IDialogConstants.OK_ID) {
+      okButton = button;
+      okButton.setEnabled(canApply());
+    }
     return button;
   }
 

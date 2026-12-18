@@ -11,9 +11,11 @@ package org.tigris.subversion.subclipse.ui.settings;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import org.eclipse.core.resources.IResource;
 import org.tigris.subversion.subclipse.core.ISVNLocalResource;
 import org.tigris.subversion.subclipse.core.ISVNRemoteResource;
@@ -117,104 +119,146 @@ public class ProjectProperties {
     return url.replace("%BUGID%", issue); // $NON-NLS-1$
   }
 
-  // Retrieve hyperlink ranges and url's from commit message.
+  // The history text also links ordinary URLs. Bug actions must see issue links only.
   public LinkList getLinkList(String commitMessage) {
-    ArrayList links = new ArrayList();
-    ArrayList urls = new ArrayList();
-    ArrayList texts = new ArrayList();
+    return collectLinks(commitMessage, true);
+  }
+
+  public LinkList getIssueLinks(String commitMessage) {
+    return collectLinks(commitMessage, false);
+  }
+
+  private LinkList collectLinks(String commitMessage, boolean includeUrls) {
+    IssueLinks result = new IssueLinks();
+    if (commitMessage != null && !commitMessage.isEmpty()) {
+      String expression = logregex;
+      if (expression != null) {
+        Rule rule = currentRule(expression);
+        if (rule.filter != null) {
+          Matcher filter = rule.filter.matcher(commitMessage);
+          while (filter.find()) {
+            if (rule.ids == null) {
+              result.addGroups(filter, 0, 1);
+            } else {
+              Matcher ids = rule.ids.matcher(filter.group());
+              // Keep existing capture-based settings; a bare second expression also identifies IDs.
+              int firstGroup = ids.groupCount() == 0 ? 0 : 1;
+              while (ids.find()) result.addGroups(ids, filter.start(), firstGroup);
+            }
+          }
+        }
+      } else if (message != null) {
+        addTemplateIssues(commitMessage, result);
+      }
+      if (includeUrls) result.include(getUrls(commitMessage));
+    }
+    return result.toLinkList();
+  }
+
+  // A history table can parse the same project setting for every row and every sort comparison.
+  private volatile Rule cachedRule;
+
+  private Rule currentRule(String expression) {
+    Rule rule = cachedRule;
+    if (rule == null || !rule.expression.equals(expression)) {
+      rule = Rule.parse(expression);
+      cachedRule = rule;
+    }
+    return rule;
+  }
+
+  private record Rule(String expression, Pattern filter, Pattern ids) {
+    static Rule parse(String expression) {
+      String[] lines = expression.split("\\r\\n|[\\r\\n]", 3);
+      if (!lines[0].isBlank()) {
+        try {
+          Pattern filter = Pattern.compile(lines[0].trim());
+          Pattern ids =
+              lines.length < 2 || lines[1].isBlank() ? null : Pattern.compile(lines[1].trim());
+          return new Rule(expression, filter, ids);
+        } catch (PatternSyntaxException e) {
+          // A bad property must not prevent reading the log or suppress missing-issue warnings.
+        }
+      }
+      return new Rule(expression, null, null);
+    }
+  }
+
+  private final class IssueLinks {
+    private final List<int[]> ranges = new ArrayList<>();
+    private final List<String> urls = new ArrayList<>();
+    private final List<String> texts = new ArrayList<>();
+
+    void addGroups(Matcher match, int offset, int firstGroup) {
+      for (int i = firstGroup; i <= match.groupCount(); i++) {
+        if (match.start(i) >= 0 && match.end(i) > match.start(i)) {
+          add(match.group(i), offset + match.start(i));
+        }
+      }
+    }
+
+    void add(String id, int start) {
+      if (id.isBlank()) return;
+      texts.add(id);
+      String target = getResolvedUrl(id);
+      if (target != null && !target.isBlank()) {
+        ranges.add(new int[] {start, id.length()});
+        urls.add(target);
+      }
+    }
+
+    void include(LinkList other) {
+      Collections.addAll(ranges, other.getLinkRanges());
+      Collections.addAll(urls, other.getUrls());
+    }
+
+    LinkList toLinkList() {
+      return new LinkList(
+          ranges.toArray(int[][]::new), urls.toArray(String[]::new), texts.toArray(String[]::new));
+    }
+  }
+
+  private void addTemplateIssues(String commitMessage, IssueLinks result) {
     String bugID = "%BUGID%"; // $NON-NLS-1$
+    int marker = message.indexOf(bugID);
+    if (marker == -1) return;
+    String prefix = message.substring(0, marker);
+    String suffix = message.substring(marker + bugID.length()).stripTrailing();
 
-    if (logregex != null) {
-      String[] resplit = logregex.split("\n");
-      String re1 = resplit[0].trim();
-      String re2 = resplit.length > 1 ? resplit[1].trim() : null;
-
-      Pattern pre1 = Pattern.compile(re1);
-      Matcher matcher1 = pre1.matcher(commitMessage);
-      if (re2 == null) {
-        while (matcher1.find()) {
-          for (int i = 0; i < matcher1.groupCount(); i++) {
-            int range[] = {matcher1.start(i + 1), matcher1.end(i + 1) - matcher1.start(i + 1)};
-            String url = getResolvedUrl(matcher1.group(i + 1));
-            if ((url != null) && (url.trim().length() > 0)) {
-              links.add(range);
-              urls.add(url);
-              texts.add(matcher1.group(i + 1));
-            }
-          }
-        }
-      } else {
-        Pattern pre2 = Pattern.compile(re2);
-        while (matcher1.find()) {
-          Matcher matcher2 = pre2.matcher(matcher1.group());
-          while (matcher2.find()) {
-            for (int i = 0; i < matcher2.groupCount(); i++) {
-              int range[] = {
-                matcher2.start(i + 1) + matcher1.start(),
-                matcher2.end(i + 1) - matcher2.start(i + 1)
-              };
-              String url = getResolvedUrl(matcher2.group(i + 1));
-              if ((url != null) && (url.trim().length() > 0)) {
-                links.add(range);
-                urls.add(url);
-                texts.add(matcher2.group(i + 1));
-              }
-            }
-          }
+    // The issue field emits a separate line. A quoted example in the body must not
+    // hide that line. With just %BUGID% we cannot tell it apart from ordinary text;
+    // preserve the historical first-line behavior in that case.
+    int start = -1;
+    int end = -1;
+    for (int line = 0; line < commitMessage.length(); ) {
+      int next = line;
+      while (next < commitMessage.length()
+          && commitMessage.charAt(next) != '\n'
+          && commitMessage.charAt(next) != '\r') next++;
+      if (commitMessage.startsWith(prefix, line)) {
+        int first = line + prefix.length();
+        int limit = next;
+        while (limit > first && Character.isWhitespace(commitMessage.charAt(limit - 1))) limit--;
+        int last = limit - suffix.length();
+        if (first <= last && commitMessage.startsWith(suffix, last)) {
+          start = first;
+          end = last;
+          if (!append || (prefix.isEmpty() && suffix.isEmpty())) break;
         }
       }
-    } else if (message != null) {
-      int marker = message.indexOf(bugID);
-      if (marker != -1) {
-        String prefix = message.substring(0, marker);
-        int match = commitMessage.indexOf(prefix);
-        if (match != -1) {
-          int start = match + prefix.length();
-          int end = start;
-          while (end < commitMessage.length()
-              && commitMessage.charAt(end) != '\n'
-              && commitMessage.charAt(end) != '\r') end++;
-
-          String suffix = message.substring(marker + bugID.length()).stripTrailing();
-          while (end > start && Character.isWhitespace(commitMessage.charAt(end - 1))) end--;
-          if (end - start >= suffix.length() && commitMessage.startsWith(suffix, end - suffix.length()))
-            end -= suffix.length();
-
-          // Use offsets in the original comment: trimming or splitting a copy loses link positions.
-          for (int pos = start; pos <= end; pos++) {
-            if (pos < end && commitMessage.charAt(pos) != ',') continue;
-            int limit = pos;
-            while (start < limit && Character.isWhitespace(commitMessage.charAt(start))) start++;
-            while (limit > start && Character.isWhitespace(commitMessage.charAt(limit - 1))) limit--;
-            if (start < limit) {
-              String issue = commitMessage.substring(start, limit);
-              texts.add(issue);
-              String target = getResolvedUrl(issue);
-              if (target != null && !target.isBlank()) {
-                links.add(new int[] {start, limit - start});
-                urls.add(target);
-              }
-            }
-            start = pos + 1;
-          }
-        }
-      }
+      line = next + 1;
     }
-    LinkList urlLinks = getUrls(commitMessage);
-    int[][] urlRanges = urlLinks.getLinkRanges();
-    String[] urlUrls = urlLinks.getUrls();
-    for (int i = 0; i < urlRanges.length; i++) {
-      links.add(urlRanges[i]);
-      urls.add(urlUrls[i]);
+    if (start < 0) return;
+
+    // Use offsets in the original comment: trimming or splitting a copy loses link positions.
+    for (int pos = start; pos <= end; pos++) {
+      if (pos < end && commitMessage.charAt(pos) != ',') continue;
+      int limit = pos;
+      while (start < limit && Character.isWhitespace(commitMessage.charAt(start))) start++;
+      while (limit > start && Character.isWhitespace(commitMessage.charAt(limit - 1))) limit--;
+      if (start < limit) result.add(commitMessage.substring(start, limit), start);
+      start = pos + 1;
     }
-    int[][] linkRanges = new int[links.size()][2];
-    links.toArray(linkRanges);
-    String[] urlArray = new String[urls.size()];
-    urls.toArray(urlArray);
-    String[] textArray = new String[texts.size()];
-    texts.toArray(textArray);
-    LinkList linkList = new LinkList(linkRanges, urlArray, textArray);
-    return linkList;
   }
 
   public static LinkList getUrls(String s) {

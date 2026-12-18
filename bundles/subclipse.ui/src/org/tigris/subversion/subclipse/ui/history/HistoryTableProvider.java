@@ -46,7 +46,6 @@ import org.tigris.subversion.subclipse.core.history.ILogEntry;
 import org.tigris.subversion.subclipse.ui.Policy;
 import org.tigris.subversion.subclipse.ui.SVNUIPlugin;
 import org.tigris.subversion.subclipse.ui.settings.ProjectProperties;
-import org.tigris.subversion.subclipse.ui.util.LinkList;
 import org.tigris.subversion.svnclientadapter.SVNRevision;
 
 /**
@@ -176,17 +175,8 @@ public class HistoryTableProvider {
   }
 
   private String getBugstringFromComment(String comment) {
-    if (comment == null) return ""; //$NON-NLS-1$
-    String display = "";
-    if (projectProperties != null) {
-      LinkList ll = projectProperties.getLinkList(comment);
-      String[] texts = ll.getTexts();
-      for (int i = 0; texts != null && texts.length > i; i++) {
-        display += texts[i];
-        display += " ";
-      }
-    }
-    return display;
+    if (comment == null || projectProperties == null) return ""; //$NON-NLS-1$
+    return String.join(" ", projectProperties.getIssueLinks(comment).getTexts());
   }
 
   /** The history sorter */

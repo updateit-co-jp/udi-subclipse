@@ -520,6 +520,36 @@ public class SVNDecoratorPreferencesPage extends PreferencePage
     return new TextPair(format, null);
   }
 
+  /** Reports an invalid date format and re-enables Apply/OK once it is blank or valid again. */
+  private void validateDateFormat() {
+    if (dateFormatText == null || dateFormatText.isDisposed()) return;
+    String pattern = dateFormatText.getText();
+    if (pattern.trim().length() > 0) {
+      try {
+        new SimpleDateFormat(pattern);
+      } catch (IllegalArgumentException e) {
+        setErrorMessage(Policy.bind("SVNDecoratorPreferencesPage.invalidDateFormat")); // $NON-NLS-1$
+        setValid(false);
+        return;
+      }
+    }
+    setErrorMessage(null);
+    setValid(true);
+  }
+
+  /** The preview's date format. Blank or invalid patterns fall back to the default like the decorator. */
+  private DateFormat previewDateFormat() {
+    String pattern = dateFormatText.getText();
+    if (pattern.trim().length() > 0) {
+      try {
+        return new SimpleDateFormat(pattern);
+      } catch (IllegalArgumentException e) {
+        // reported by validateDateFormat()
+      }
+    }
+    return SimpleDateFormat.getInstance();
+  }
+
   /** updates the examples */
   protected void updateExamples() {
     if (fPreview != null) fPreview.refresh();
@@ -606,6 +636,7 @@ public class SVNDecoratorPreferencesPage extends PreferencePage
     dateFormatText.addModifyListener(
         new ModifyListener() {
           public void modifyText(ModifyEvent e) {
+            validateDateFormat();
             updateExamples();
           }
         });
@@ -736,7 +767,7 @@ public class SVNDecoratorPreferencesPage extends PreferencePage
     imageShowExternal.addSelectionListener(selectionListener);
     imageShowReadOnly.addSelectionListener(selectionListener);
 
-    setValid(true);
+    validateDateFormat();
   }
 
   /** @see IWorkbenchPreferencePage#init(IWorkbench) */
@@ -817,7 +848,7 @@ public class SVNDecoratorPreferencesPage extends PreferencePage
     enableFontDecorators.setSelection(
         store.getDefaultBoolean(ISVNUIConstants.PREF_USE_FONT_DECORATORS));
 
-    setValid(true);
+    validateDateFormat();
   }
 
   /**
@@ -1130,22 +1161,9 @@ public class SVNDecoratorPreferencesPage extends PreferencePage
       bindings.put(SVNDecoratorConfiguration.RESOURCE_REVISION, "74"); // $NON-NLS-1$
       bindings.put(SVNDecoratorConfiguration.RESOURCE_AUTHOR, "cchab"); // $NON-NLS-1$
 
-      DateFormat dateFormat;
-      if (dateFormatText.getText().trim().length() == 0) {
-        dateFormat = SimpleDateFormat.getInstance();
-      } else {
-        try {
-          dateFormat = new SimpleDateFormat(dateFormatText.getText());
-          setValid(true);
-          setMessage(null);
-        } catch (Exception e) {
-          dateFormat = SimpleDateFormat.getInstance();
-          setValid(false);
-        }
-      }
-
       bindings.put(
-          SVNDecoratorConfiguration.RESOURCE_DATE, dateFormat.format(new Date())); // $NON-NLS-1$
+          SVNDecoratorConfiguration.RESOURCE_DATE,
+          previewDateFormat().format(new Date())); // $NON-NLS-1$
       bindings.put(
           SVNDecoratorConfiguration.RESOURCE_URL,
           "http://localhost:8080/svn/repos/trunk/project1"); //$NON-NLS-1$

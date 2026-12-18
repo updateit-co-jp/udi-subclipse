@@ -10,10 +10,6 @@
 package org.tigris.subversion.subclipse.ui.preferences;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Iterator;
-import java.util.List;
 import org.eclipse.jface.dialogs.MessageDialogWithToggle;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferencePage;
@@ -26,7 +22,6 @@ import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
-import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.DirectoryDialog;
@@ -38,8 +33,6 @@ import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 import org.eclipse.ui.PlatformUI;
-import org.tigris.subversion.clientadapter.Activator;
-import org.tigris.subversion.clientadapter.ISVNClientWrapper;
 import org.tigris.subversion.subclipse.core.ISVNCoreConstants;
 import org.tigris.subversion.subclipse.core.SVNProviderPlugin;
 import org.tigris.subversion.subclipse.core.util.Util;
@@ -47,7 +40,6 @@ import org.tigris.subversion.subclipse.ui.IHelpContextIds;
 import org.tigris.subversion.subclipse.ui.ISVNUIConstants;
 import org.tigris.subversion.subclipse.ui.Policy;
 import org.tigris.subversion.subclipse.ui.SVNUIPlugin;
-import org.tigris.subversion.subclipse.ui.internal.SWTUtils;
 
 /**
  * SVN Preference Page
@@ -86,27 +78,8 @@ public class SVNPreferencesPage extends PreferencePage implements IWorkbenchPref
   private Button resourcesWithWarningsNo;
   private Button resourcesWithWarningsPrompt;
 
-  protected final ArrayList fFields;
-  private String[] CLIENT_VALUES;
-  private String[] CLIENT_LABELS;
-
   public SVNPreferencesPage() {
-    fFields = new ArrayList();
-    // sort the options by display text
     setDescription(Policy.bind("SVNPreferencePage.description")); // $NON-NLS-1$
-    ISVNClientWrapper[] clients = null;
-    clients = Activator.getDefault().getAllClientWrappers();
-    if (clients != null) {
-      CLIENT_LABELS = new String[clients.length];
-      CLIENT_VALUES = new String[clients.length];
-      for (int i = 0; i < clients.length; i++) {
-        CLIENT_LABELS[i] = clients[i].getDisplayName();
-        CLIENT_VALUES[i] = clients[i].getAdapterID();
-      }
-    } else {
-      CLIENT_LABELS = new String[0];
-      CLIENT_VALUES = new String[0];
-    }
   }
 
   /**
@@ -254,22 +227,18 @@ public class SVNPreferencesPage extends PreferencePage implements IWorkbenchPref
 
     createLabel(composite, "", 2); // $NON-NLS-1$
 
-    // group javahl/command line
-    group = new Group(composite, SWT.NULL);
-    group.setText(Policy.bind("SVNPreferencePage.svnClientInterface")); // $NON-NLS-1$
+    // JavaHL is required; opening Preferences must not load the native library.
+    group = new Group(composite, SWT.NONE);
+    group.setText(Policy.bind("SVNPreferencePage.svnjavahl")); // $NON-NLS-1$
     gridData = new GridData(GridData.FILL_HORIZONTAL);
     gridData.horizontalSpan = 2;
     group.setLayoutData(gridData);
-    layout = new GridLayout();
-    layout.numColumns = 2;
-    group.setLayout(layout);
-    new StringComboBox(
-        group,
-        ISVNUIConstants.PREF_SVNINTERFACE,
-        Policy.bind("SVNPreferencePage.client"), // $NON-NLS-1$
-        "", //$NON-NLS-1$
-        CLIENT_LABELS,
-        CLIENT_VALUES);
+    group.setLayout(new GridLayout());
+    Label javaHlHelp = new Label(group, SWT.WRAP);
+    javaHlHelp.setText(Policy.bind("SVNPreferencePage.javahlRequired")); // $NON-NLS-1$
+    GridData javaHlHelpLayout = new GridData(GridData.FILL_HORIZONTAL);
+    javaHlHelpLayout.widthHint = 360;
+    javaHlHelp.setLayoutData(javaHlHelpLayout);
 
     createLabel(composite, "", 2); // $NON-NLS-1$
 
@@ -343,10 +312,6 @@ public class SVNPreferencesPage extends PreferencePage implements IWorkbenchPref
   /** Initializes states of the controls from the preference store. */
   private void initializeValues() {
     final IPreferenceStore store = getPreferenceStore();
-    for (Iterator iter = fFields.iterator(); iter.hasNext(); ) {
-      ((Field) iter.next()).initializeValue(store);
-    }
-
     showCompareRevisionInDialog.setSelection(
         store.getBoolean(ISVNUIConstants.PREF_SHOW_COMPARE_REVISION_IN_DIALOG));
 
@@ -449,10 +414,6 @@ public class SVNPreferencesPage extends PreferencePage implements IWorkbenchPref
    */
   public boolean performOk() {
     final IPreferenceStore store = getPreferenceStore();
-    for (Iterator iter = fFields.iterator(); iter.hasNext(); ) {
-      ((Field) iter.next()).performOk(store);
-    }
-
     // save show compare revision in dialog pref
     store.setValue(
         ISVNUIConstants.PREF_SHOW_COMPARE_REVISION_IN_DIALOG,
@@ -610,92 +571,5 @@ public class SVNPreferencesPage extends PreferencePage implements IWorkbenchPref
     }
 
     setValid(getErrorMessage() == null);
-  }
-
-  private abstract class Field {
-    protected final String fKey;
-
-    public Field(String key) {
-      fFields.add(this);
-      fKey = key;
-    }
-
-    public abstract void initializeValue(IPreferenceStore store);
-
-    public abstract void performOk(IPreferenceStore store);
-
-    public void performDefaults(IPreferenceStore store) {
-      store.setToDefault(fKey);
-      initializeValue(store);
-    }
-  }
-
-  private abstract class ComboBox extends Field {
-    protected final Combo fCombo;
-    private final String[] fLabels;
-    private final List fValues;
-
-    public ComboBox(
-        Composite composite,
-        String key,
-        String text,
-        String helpID,
-        String[] labels,
-        Object[] values) {
-      super(key);
-      fLabels = labels;
-      fValues = Arrays.asList(values);
-
-      final Label label = SWTUtils.createLabel(composite, text);
-      fCombo = new Combo(composite, SWT.READ_ONLY);
-      fCombo.setLayoutData(SWTUtils.createHFillGridData());
-      fCombo.setItems(labels);
-
-      if (((GridLayout) composite.getLayout()).numColumns > 1) {
-        label.setLayoutData(SWTUtils.createGridData(SWT.DEFAULT, SWT.DEFAULT, false, false));
-      }
-
-      if (helpID != null) PlatformUI.getWorkbench().getHelpSystem().setHelp(fCombo, helpID);
-    }
-
-    public Combo getCombo() {
-      return fCombo;
-    }
-
-    public void initializeValue(IPreferenceStore store) {
-      final Object value = getValue(store, fKey);
-      final int index = fValues.indexOf(value);
-      if (index >= 0 && index < fLabels.length) fCombo.select(index);
-      else fCombo.select(0);
-    }
-
-    public void performOk(IPreferenceStore store) {
-      saveValue(store, fKey, fValues.get(fCombo.getSelectionIndex()));
-    }
-
-    protected abstract void saveValue(IPreferenceStore store, String key, Object object);
-
-    protected abstract Object getValue(IPreferenceStore store, String key);
-  }
-
-  private class StringComboBox extends ComboBox {
-
-    public StringComboBox(
-        Composite composite,
-        String key,
-        String label,
-        String helpID,
-        String[] labels,
-        String[] values) {
-      super(composite, key, label, helpID, labels, values);
-    }
-
-    protected Object getValue(IPreferenceStore store, String key) {
-      return store.getString(key);
-    }
-
-    protected void saveValue(IPreferenceStore store, String key, Object object) {
-      store.setValue(key, (String) object);
-    }
   }
 }

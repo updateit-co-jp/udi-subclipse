@@ -87,7 +87,6 @@ public class SVNUIPreferenceInitializer extends AbstractPreferenceInitializer {
 
     node.putBoolean(ISVNUIConstants.PREF_USE_JAVAHL_COMMIT_HACK, true);
 
-    node.put(ISVNUIConstants.PREF_SVNINTERFACE, "javahl"); // $NON-NLS-1$
     node.put(ISVNUIConstants.PREF_SVNCONFIGDIR, ""); // $NON-NLS-1$
 
     node.putBoolean(ISVNUIConstants.PREF_FETCH_CHANGE_PATH_ON_DEMAND, false);

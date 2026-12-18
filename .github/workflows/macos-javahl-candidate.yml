@@ -1,0 +1,90 @@
+name: macOS JavaHL Eclipse candidate
+on:
+  push:
+    branches: [ci/dots-macos-javahl-native-candidate]
+  pull_request:
+    branches: [master, feature/dots-86-windows-release-ci]
+    paths:
+      - '.github/workflows/macos-javahl-candidate.yml'
+      - 'releng/javahl/**'
+      - 'bundles/svnapi.javahl*/**'
+      - 'features/feature.javahl.macosx/**'
+      - 'releng/javahl-macos-site/**'
+
+permissions:
+  contents: read
+
+jobs:
+  cocoa:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+            sha512: eac052591813838c7c4ef03a25805a0f9fa0526e8b291173b638d745aec15c3f33d59cf98bf7c7104d77d11a3811d22d5cb609a0862250183564e134fdc4da34
+          - arch: x86_64
+            runner: macos-15-intel
+            sha512: 9ff923f79714e2234737ead86d1fa5905c6aa24ca8967d56ef414975e385775dfd1f6b8d8703de85a9b8b59690a698639a25412275a9ce77c1a8afd8be7b4d93
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      ARCH: ${{ matrix.arch }}
+      ECLIPSE_SHA512: ${{ matrix.sha512 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Stage both official macOS inputs and check native signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/verified-inputs"
+          bash releng/javahl/fetch-javahl.sh macos-aarch64 macos-x86_64 --out "$inputs"
+          python -B releng/javahl/prepare_macos_release.py "$inputs/macos-aarch64" "$inputs/macos-x86_64"
+          for lib in "$inputs/macos-$ARCH"/native/*.dylib; do
+            codesign --verify --strict --verbose=2 "$lib"
+          done
+      - name: Build and inspect the local macOS p2 site
+        run: |
+          set -euo pipefail
+          ./mvnw -B -ntp -Pjavahl-macos clean verify
+          python -B releng/verify-site.py
+          python -B releng/javahl/verify_macos_site.py
+          sites=(releng/javahl-macos-site/target/*.zip)
+          test "${#sites[@]}" = 1
+          python -B releng/verify-svnkit-free.py "${sites[0]}"
+          echo "MAC_SITE=$PWD/${sites[0]}" >> "$GITHUB_ENV"
+      - name: Get pinned dev1-only p2 dependency fixture
+        uses: actions/checkout@v5
+        with:
+          repository: subclipse/svnkit-updates
+          ref: b6e566e81dae16ad99f738b2b1f86895a52345f5
+          path: .legacy-p2-fixture
+          sparse-checkout: 1.8.12
+          persist-credentials: false
+      - name: Install Eclipse 4.36, replace dev1, exercise JavaHL and check loaded dylibs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          name="eclipse-platform-4.36-macosx-cocoa-$ARCH.dmg"
+          curl -fsSL --retry 3 -o "$name" "https://archive.eclipse.org/eclipse/downloads/drops4/R-4.36-202505281830/$name"
+          printf '%s  %s\n' "$ECLIPSE_SHA512" "$name" | shasum -a 512 -c -
+          legacy=subclipse-v5.0.0-dev1.zip
+          curl -fsSL --retry 3 -o "$legacy" "https://github.com/updateit-co-jp/udi-subclipse/releases/download/v5.0.0-dev1/$legacy"
+          printf '%s  %s\n' 74594365b5086b49026d42156299633484434137b05600b1ce079b9f2f84fb38 "$legacy" | shasum -a 256 -c -
+          mkdir cocoa-mount
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$PWD/cocoa-mount" "$name"
+          trap 'hdiutil detach "$PWD/cocoa-mount"' EXIT
+          apps=(cocoa-mount/*.app)
+          test "${#apps[@]}" = 1
+          python -B "$GITHUB_WORKSPACE/releng/javahl/test_macos_eclipse.py" --arch "$ARCH" \
+            --eclipse "${apps[0]}" --site "$MAC_SITE" --legacy "$legacy" --legacy-svnkit "$GITHUB_WORKSPACE/.legacy-p2-fixture/1.8.12" --work "$PWD/macos-p2-test"

@@ -66,7 +66,10 @@ def stage_all(root, api, platform, inputs, jni, check):
             for name in (*NOTICES, jni):
                 regular(native / name)
             check(arch, native)
-            files = [*sorted(lib.iterdir()), *sorted(native.iterdir())]
+            # WindowsPath compares names without case; use the archive member names
+            # instead so packaging writes the same SHA256SUMS order on every host.
+            files = sorted([*lib.iterdir(), *native.iterdir()],
+                           key=lambda p: (p.parent.name == arch, p.name))
             with (native / "SHA256SUMS").open("w", encoding="ascii", newline="\n") as out:
                 for path in files:
                     folder = "lib" if path.parent == lib else "native"

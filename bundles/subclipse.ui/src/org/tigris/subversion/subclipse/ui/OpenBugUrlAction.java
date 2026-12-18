@@ -2,73 +2,70 @@ package org.tigris.subversion.subclipse.ui;
 
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
-import java.util.HashSet;
-import java.util.Iterator;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.core.resources.IResource;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.team.core.TeamException;
 import org.eclipse.ui.PlatformUI;
 import org.tigris.subversion.subclipse.core.history.ILogEntry;
 import org.tigris.subversion.subclipse.ui.actions.WorkbenchWindowAction;
 import org.tigris.subversion.subclipse.ui.settings.ProjectProperties;
-import org.tigris.subversion.subclipse.ui.util.LinkList;
 
 public class OpenBugUrlAction extends WorkbenchWindowAction {
 
   public OpenBugUrlAction() {}
 
   protected void execute(IAction action) throws InvocationTargetException, InterruptedException {
-    Object[] selectedObjects = selection.toArray();
-    HashSet urlsSet = new HashSet();
-    for (int i = 0; i < selectedObjects.length; i++) {
-      if (selectedObjects[i] instanceof ILogEntry) {
-        ILogEntry logEntry = (ILogEntry) selectedObjects[i];
+    Set<String> urls = new LinkedHashSet<>();
+    Map<IResource, ProjectProperties> properties = new HashMap<>();
+    for (Object item : selection.toArray()) {
+      if (item instanceof ILogEntry entry) {
         try {
-          ProjectProperties projectProperties =
-              ProjectProperties.getProjectProperties(logEntry.getResource().getResource());
-          LinkList linkList = projectProperties.getLinkList(logEntry.getComment());
-          String[] urls = linkList.getUrls();
-          for (int j = 0; j < urls.length; j++) {
-            urlsSet.add(urls[j]);
-          }
+          Collections.addAll(urls, getIssueUrls(entry, properties));
         } catch (Exception e) {
           handle(e, null, null);
         }
       }
     }
     int i = 0;
-    Iterator it = urlsSet.iterator();
-    while (it.hasNext()) {
+    for (String url : urls) {
       try {
         PlatformUI.getWorkbench()
             .getBrowserSupport()
             .createBrowser("bugurlbrowser" + (i++))
-            .openURL(new URL((String) it.next()));
+            .openURL(new URL(url));
       } catch (Exception e) {
         handle(e, null, null);
       }
     }
-    return;
   }
 
-  /* (non-Javadoc)
-   * @see org.tigris.subversion.subclipse.ui.actions.WorkspaceAction#needsToSaveDirtyEditors()
-   */
+  private String[] getIssueUrls(ILogEntry entry, Map<IResource, ProjectProperties> properties)
+      throws TeamException {
+    if (entry.getResource() == null) return new String[0];
+    IResource resource = entry.getResource().getResource();
+    if (resource == null) return new String[0];
+    // Most history rows refer to the same resource. Only read its properties once per selection.
+    if (!properties.containsKey(resource)) {
+      properties.put(resource, ProjectProperties.getProjectProperties(resource));
+    }
+    ProjectProperties project = properties.get(resource);
+    return project == null ? new String[0] : project.getIssueLinks(entry.getComment()).getUrls();
+  }
+
   @Override
   protected boolean needsToSaveDirtyEditors() {
     return false;
   }
 
   protected boolean isEnabled() throws TeamException {
-    Object[] selectedObjects = selection.toArray();
-    for (int i = 0; i < selectedObjects.length; i++) {
-      if (selectedObjects[i] instanceof ILogEntry) {
-        ILogEntry logEntry = (ILogEntry) selectedObjects[i];
-        ProjectProperties projectProperties =
-            ProjectProperties.getProjectProperties(logEntry.getResource().getResource());
-        if (projectProperties == null) return false;
-        LinkList linkList = projectProperties.getLinkList(logEntry.getComment());
-        return linkList.getUrls().length != 0;
-      }
+    Map<IResource, ProjectProperties> properties = new HashMap<>();
+    for (Object item : selection.toArray()) {
+      if (item instanceof ILogEntry entry && getIssueUrls(entry, properties).length > 0) return true;
     }
     return false;
   }

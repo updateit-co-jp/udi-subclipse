@@ -5,14 +5,20 @@
  */
 
 import java.io.ByteArrayOutputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.jar.JarFile;
+
+import javax.management.ObjectName;
 
 import org.apache.subversion.javahl.SVNClient;
 import org.apache.subversion.javahl.SVNRepos;
@@ -24,6 +30,8 @@ import org.apache.subversion.javahl.types.Version;
 public final class JavaHLSmoke {
   public static void main(String[] args) throws Exception {
     require(Runtime.version().feature() >= 21, "JDK 21 or later is required");
+    checkTarget(args.length == 6 ? args[5] : "linux-x86_64",
+        System.getProperty("os.name"), System.getProperty("os.arch"));
     String expected = args[0];
     Path api = Path.of(args[1]);
     Path jni = Path.of(args[2]);
@@ -46,6 +54,7 @@ public final class JavaHLSmoke {
     } finally {
       client.dispose();
     }
+    System.out.println("PASS: local FSFS import, checkout, status, diff, commit and update");
   }
 
   private static void testRepository(SVNClient client, Path sandbox) throws Exception {
@@ -94,9 +103,10 @@ public final class JavaHLSmoke {
     require(modified.get(), "Status failed to report edited file");
 
     ByteArrayOutputStream diff = new ByteArrayOutputStream();
-    client.diff(edited.toString(), Revision.UNSPECIFIED, Revision.BASE, Revision.WORKING,
-        first.toString(), diff, Depth.empty, null, false, false, false, false, false, false);
-    String patch = diff.toString(StandardCharsets.UTF_8);
+    // The native diff checks relativeToDir in Subversion's canonical dirent format.
+    client.diff(svnDirent(edited), Revision.UNSPECIFIED, Revision.BASE, Revision.WORKING,
+        svnDirent(first), diff, Depth.empty, null, false, false, false, false, false, false);
+    String patch = diff.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
     require(patch.contains("-before\n") && patch.contains("+after\n"), "Unexpected diff");
 
     AtomicLong committed = new AtomicLong(-1);
@@ -113,7 +123,6 @@ public final class JavaHLSmoke {
       verifyWorkingCopyFormat(wc);
     }
     System.out.println("Working-copy format: 31 (both working copies)");
-    System.out.println("PASS: local FSFS import, checkout, status, diff, commit and update");
   }
 
   private static void verifyWorkingCopyFormat(Path wc) throws Exception {
@@ -125,6 +134,10 @@ public final class JavaHLSmoke {
     }
   }
 
+  private static String svnDirent(Path path) {
+    return path.toAbsolutePath().normalize().toString().replace(java.io.File.separatorChar, '/');
+  }
+
   private static void verifyVersion(String component, String expected, Version actual) {
     require(actual != null, "No version returned for " + component);
     String numeric = actual.getMajor() + "." + actual.getMinor() + "." + actual.getPatch();
@@ -132,25 +145,96 @@ public final class JavaHLSmoke {
     System.out.println(component + " " + numeric);
   }
 
-  private static void verifyNativePaths(Path jni, Path libs) throws Exception {
-    Set<Path> loaded = new HashSet<>();
-    for (String line : Files.readAllLines(Path.of("/proc/self/maps"))) {
-      String[] fields = line.split("\\s+", 6);
-      if (fields.length != 6 || !fields[5].startsWith("/")) {
+  static void checkTarget(String target, String os, String arch) {
+    boolean x64 = "x86_64".equals(arch) || "amd64".equals(arch);
+    boolean match = switch (target) {
+      case "win32-x86_64" -> os.startsWith("Windows") && x64;
+      case "macosx-x86_64" -> "Mac OS X".equals(os) && x64;
+      case "macosx-aarch64" -> "Mac OS X".equals(os) && "aarch64".equals(arch);
+      case "linux-x86_64" -> "Linux".equals(os) && x64;
+      default -> false;
+    };
+    require(match, "Wrong JVM for " + target + ": " + os + " " + arch);
+  }
+
+  // HotSpot VM.dynlibs reports a tab before the file name on Windows and
+  // macOS. Reject unknown formats or ambiguous data rather than treating a
+  // partial inventory as proof that no other Subversion library was loaded.
+  static List<String> parseDynamicLibraries(String report, boolean windows) {
+    var lines = report.lines().toList();
+    require(!lines.isEmpty() && "Dynamic libraries:".equals(lines.get(0)),
+        "Unexpected VM.dynlibs header");
+    List<String> paths = new ArrayList<>();
+    for (String line : lines.subList(1, lines.size())) {
+      if (line.isBlank()) {
         continue;
       }
-      Path path = Path.of(fields[5]);
-      String name = path.getFileName().toString();
-      if (name.startsWith("libsvn_") || name.startsWith("libsvnjavahl")) {
+      int separator = line.indexOf('\t');
+      require(separator > 0, "Unsupported VM.dynlibs entry");
+      String path = line.substring(separator + 1);
+      require(!path.isBlank() && path.indexOf('\t') < 0, "Ambiguous VM.dynlibs entry");
+      if (windows) {
+        // OpenJDK 21 uses GetModuleFileNameExA, MAX_PATH and a 128-module buffer.
+        require(path.length() < 259 && path.indexOf('?') < 0 && path.indexOf('\uFFFD') < 0,
+            "VM.dynlibs reported a possibly truncated or lossy Windows path");
+      }
+      paths.add(path);
+    }
+    require(!paths.isEmpty() && (!windows || paths.size() < 128),
+        "VM.dynlibs inventory is empty or possibly truncated");
+    return paths;
+  }
+
+  private static List<String> nativePaths() throws Exception {
+    if ("Linux".equals(System.getProperty("os.name"))) {
+      List<String> paths = new ArrayList<>();
+      for (String line : Files.readAllLines(Path.of("/proc/self/maps"))) {
+        String[] fields = line.split("\\s+", 6);
+        if (fields.length == 6 && fields[5].startsWith("/")) {
+          paths.add(fields[5]);
+        }
+      }
+      return paths;
+    }
+    var server = ManagementFactory.getPlatformMBeanServer();
+    var command = new ObjectName("com.sun.management:type=DiagnosticCommand");
+    String report = (String) server.invoke(command, "vmDynlibs", null, null);
+    return parseDynamicLibraries(report, System.getProperty("os.name").startsWith("Windows"));
+  }
+
+  private static void verifyNativePaths(Path jni, Path libs) throws Exception {
+    verifyLoaded(jni.toRealPath(), libs.toRealPath(), nativePaths());
+  }
+
+  // NativeResources tries svnjavahl-1, libsvnjavahl-1 and svnjavahl.
+  // System.mapLibraryName can add a second "lib" on Unix, or none on Windows.
+  static boolean isJavaHlJni(String filename) {
+    String name = filename.toLowerCase(Locale.ROOT);
+    return name.startsWith("libsvnjavahl")
+        || name.equals("svnjavahl-1.dll") || name.equals("svnjavahl.dll")
+        || name.equals("liblibsvnjavahl-1.so") || name.startsWith("liblibsvnjavahl-1.so.")
+        || (name.startsWith("liblibsvnjavahl-1.")
+            && (name.endsWith(".dylib") || name.endsWith(".jnilib")));
+  }
+
+  static void verifyLoaded(Path jni, Path libs, List<String> paths) throws Exception {
+    Set<Path> loaded = new HashSet<>();
+    for (String entry : paths) {
+      Path path = Path.of(entry);
+      String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+      if (name.startsWith("libsvn_") || isJavaHlJni(name)) {
+        require(path.isAbsolute(), "Not an absolute Subversion library path: " + path);
         loaded.add(path.toRealPath());
       }
     }
     require(loaded.remove(jni), "The selected JNI file is not loaded: " + jni);
-    require(loaded.stream().noneMatch(p -> p.getFileName().toString().startsWith("libsvnjavahl")),
+    require(loaded.stream().noneMatch(p ->
+        isJavaHlJni(p.getFileName().toString())),
         "Unexpected additional JNI library: " + loaded);
     require(loaded.stream().allMatch(p -> p.startsWith(libs)),
         "Unexpected libsvn origin (expected all under " + libs + "): " + loaded);
-    require(loaded.stream().anyMatch(p -> p.getFileName().toString().startsWith("libsvn_client-")),
+    require(loaded.stream().anyMatch(p ->
+        p.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("libsvn_client-")),
         "No shared libsvn_client loaded");
   }
 

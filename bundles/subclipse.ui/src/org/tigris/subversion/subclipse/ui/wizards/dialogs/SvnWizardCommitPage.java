@@ -59,7 +59,6 @@ import org.tigris.subversion.subclipse.ui.compare.SVNLocalCompareInput;
 import org.tigris.subversion.subclipse.ui.dialogs.ResourceWithStatusUtil;
 import org.tigris.subversion.subclipse.ui.settings.CommentProperties;
 import org.tigris.subversion.subclipse.ui.settings.ProjectProperties;
-import org.tigris.subversion.subclipse.ui.util.LinkList;
 import org.tigris.subversion.subclipse.ui.util.ResourceSelectionTree;
 import org.tigris.subversion.subclipse.ui.wizards.IClosableWizard;
 import org.tigris.subversion.svnclientadapter.SVNRevision;
@@ -620,9 +619,8 @@ public class SvnWizardCommitPage extends SvnWizardDialogPage {
       if (projectProperties.getLogregex() != null) {
 
         try {
-          LinkList linkList = projectProperties.getLinkList(commitCommentArea.getComment());
-          String[] urls = linkList.getUrls();
-          issueCount += urls.length;
+          issueCount +=
+              projectProperties.getIssueLinks(commitCommentArea.getComment()).getTexts().length;
 
         } catch (Exception e) {
           handle(e, null, null);

@@ -15,6 +15,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
@@ -38,6 +40,19 @@ public class KeyFilesManager {
 
   public String[] getPreviousKeyFiles() {
     return previousKeyFiles;
+  }
+
+  // Previous Windows clients shared certificate-store aliases with the file history.
+  // Do not rewrite old workspace data or discard real paths that only share the prefix.
+  String[] getPreviousKeyFilePaths() {
+    List<String> paths = new ArrayList<String>();
+    for (String entry : getPreviousKeyFiles()) {
+      if (entry != null && entry.length() > 0
+          && !"MSCAPI".equals(entry) && !entry.startsWith("MSCAPI;")) { //$NON-NLS-1$ //$NON-NLS-2$
+        paths.add(entry);
+      }
+    }
+    return paths.toArray(new String[0]);
   }
 
   public void addKeyFile(String keyFile) {

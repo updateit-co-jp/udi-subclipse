@@ -27,7 +27,8 @@ jobs:
       (github.event_name != 'push' || !github.event.deleted) &&
       (github.event_name != 'release' ||
       !contains(github.event.release.assets.*.name, format('subclipse-{0}.zip', github.event.release.tag_name)) ||
-      !contains(github.event.release.assets.*.name, format('subclipse-javahl-{0}.zip', github.event.release.tag_name)))
+      !contains(github.event.release.assets.*.name, format('subclipse-javahl-{0}.zip', github.event.release.tag_name)) ||
+      !contains(github.event.release.assets.*.name, format('subclipse-dropins-{0}.zip.sha256', github.event.release.tag_name)))
     runs-on: ubuntu-latest
     env:
       # PRs exercise the same JavaHL packaging path as releases.
@@ -35,6 +36,7 @@ jobs:
     outputs:
       site-id: ${{ steps.archive.outputs.artifact-id }}
       javahl-site-id: ${{ steps.archive-javahl.outputs.artifact-id }}
+      dropins-id: ${{ steps.archive-dropins.outputs.artifact-id }}
       prerelease: ${{ steps.release-tag.outputs.prerelease }}
 
     steps:
@@ -124,7 +126,16 @@ jobs:
         fi
 
     - name: Verify Eclipse compatibility boundary
-      run: bash releng/verify-platform.sh
+      run: |
+        if [[ -f releng/package-dropins.py ]]; then
+          python3 releng/package-dropins.py "$ARTIFACT_PATHNAME" release-assets/dropins.zip
+          bash releng/verify-platform.sh release-assets/dropins.zip
+        else
+          bash releng/verify-platform.sh
+        fi
+
+    - name: Test JavaHL client selection
+      run: sh tests/client-adapter/run.sh
 
     - name: Archive Update Site
       id: archive
@@ -143,9 +154,31 @@ jobs:
         path: ${{ env.JAVAHL_PATHNAME }}
         if-no-files-found: error
 
+    - name: Archive Subclipse dropins
+      id: archive-dropins
+      uses: actions/upload-artifact@v5
+      with:
+        name: subclipse-dropins
+        path: release-assets/dropins.zip
+        if-no-files-found: ignore
+
+  windows-release:
+    if: >-
+      vars.SUBCLIPSE_WINDOWS_RELEASE == 'true' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted) ||
+      github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/windows-javahl.yml
+    with:
+      mode: release
+      release_ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+
   attach-release:
-    if: github.event_name == 'release' || needs.build.outputs.prerelease != ''
-    needs: build
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((needs.windows-release.result == 'success' && needs.windows-release.outputs.site-id != '') ||
+       needs.windows-release.result == 'skipped') &&
+      (github.event_name == 'release' || needs.build.outputs.prerelease != '')
+    needs: [build, windows-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -170,12 +203,30 @@ jobs:
         merge-multiple: true
         path: site-javahl
 
+    - name: Download the approved Windows JavaHL update site
+      if: needs.windows-release.outputs.site-id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ needs.windows-release.outputs.site-id }}
+        merge-multiple: true
+        path: site-windows
+
+    - name: Download this build's dropins archive
+      if: needs.build.outputs.dropins-id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ needs.build.outputs.dropins-id }}
+        merge-multiple: true
+        path: dropins
+
     - name: Prepare Draft Release with Zipped Site
       env:
         GH_TOKEN: ${{ github.token }}
         RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         PRERELEASE: ${{ needs.build.outputs.prerelease }}
         JAVAHL_SITE_ID: ${{ needs.build.outputs.javahl-site-id }}
+        WINDOWS_SITE_ID: ${{ needs.windows-release.outputs.site-id }}
+        DROPINS_ID: ${{ needs.build.outputs.dropins-id }}
       run: |
         shopt -s nullglob
         suffix="${RELEASE_TAG//[^a-zA-Z0-9._-]/-}"
@@ -194,6 +245,36 @@ jobs:
           fi
           mv -- "${jfiles[0]}" "subclipse-javahl-$suffix.zip"
           assets+=("subclipse-javahl-$suffix.zip")
+        fi
+        if [[ -n "$WINDOWS_SITE_ID" ]]; then
+          winfiles=(site-windows/*.zip)
+          if (( ${#winfiles[@]} != 1 )) || [[ ! -s "${winfiles[0]}" ]]; then
+            echo '::error::Expected one verified Windows JavaHL ZIP'
+            exit 1
+          fi
+          mv -- "${winfiles[0]}" "subclipse-javahl-windows-x86_64-$suffix.zip"
+          assets+=("subclipse-javahl-windows-x86_64-$suffix.zip")
+        fi
+        if [[ -n "$DROPINS_ID" ]]; then
+          if [[ ! -s dropins/dropins.zip ]]; then
+            echo '::error::Expected a non-empty dropins ZIP'
+            exit 1
+          fi
+          mv -- dropins/dropins.zip "subclipse-dropins-$suffix.zip"
+          assets+=("subclipse-dropins-$suffix.zip")
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+            for asset in "${assets[@]}"; do
+              if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" > /dev/null; then
+                gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --clobber
+              fi
+            done
+          fi
+          for asset in "${assets[@]}"; do
+            sha256sum -- "$asset" > "$asset.sha256"
+            sha256sum -c -- "$asset.sha256"
+          done
+          assets+=("${assets[@]/%/.sha256}")
         fi
         if [[ "$GITHUB_EVENT_NAME" == release ]]; then
           release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)

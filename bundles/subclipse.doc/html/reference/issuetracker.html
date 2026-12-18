@@ -11,26 +11,52 @@
 
 <h1>Issue Tracker Integration</h1>
 
-<p>Compared to CVS, SVN has some novel features, one of which is (versioned) properties. These
-are used internally in SVN (like <tt>svn:keywords</tt>, <tt>svn:ignore</tt>), but they also provide
-a convenient hook into various SVN tool sets.</p>
-<p>One such tool, the popular <a href="http://tortoisesvn.tigris.org">TortoiseSVN</a>
-shell extension, was the first to define properties for controlling integration
-to issue tracker systems (like Bugzilla, etc.), enabling a special field for entering an issue number/identifier
-with each commit, and supporting a direct link from a log (History) message back to the issue tracker.</p>
+<p>Use the <a href="svn-properties-view.html">SVN Properties view</a> to set the
+<tt>bugtraq:</tt> properties on the project folder. Commit the property changes
+to share these settings. Check that the file whose history you are viewing
+inherits them.</p>
 
-<p>These properties and the expected behavior of the tool are described at:<br>
-<a href="http://guest:guest@tortoisesvn.tigris.org/svn/tortoisesvn/trunk/doc/issuetrackers.txt">&lt;http://guest:guest@tortoisesvn.tigris.org/svn/tortoisesvn/trunk/doc/issuetrackers.txt&gt;</a>
-
-<p>The SVN plug-in supports the following Issue tracking properties:</p>
+<h2>Entering an issue number</h2>
+<p>Set <tt>bugtraq:message</tt> to <tt>Issue: %BUGID%</tt>. Entering
+<tt>12,34</tt> in the issue field adds <tt>Issue: 12,34</tt> to the comment.
+The history table shows both numbers. Set <tt>bugtraq:url</tt> to a tracker
+address such as <tt>https://example.invalid/ticket/%BUGID%</tt>, replacing the
+example domain and path with your own. The URL is optional for displaying
+the issue numbers.</p>
 <ul>
-<li>bugtraq:message
-<li>bugtraq:label
-<li>bugtraq:url
-<li>bugtraq:number
-<li>bugtraq:warnifnoissue
-<li>bugtraq:append
+<li><tt>bugtraq:label</tt> sets the field and column caption.</li>
+<li><tt>bugtraq:number=true</tt> restricts the field to digits and commas.</li>
+<li><tt>bugtraq:append=false</tt> places the issue line before the comment
+instead of after it.</li>
 </ul>
+
+<p>For example, <tt>%BUGID% fixed</tt> matches the line <tt>12,34 fixed</tt>,
+not the description on another line. Use a complete line with the configured
+prefix and suffix. If several lines match, the last one is used when appending,
+and the first one when prepending. A bare <tt>%BUGID%</tt> has no distinguishing
+text and keeps its legacy first-line behavior.</p>
+
+<h2>Recognizing issues in a comment</h2>
+<p>Set <tt>bugtraq:logregex</tt> to one Java regular expression with a
+capturing group for each issue ID, for example <tt>ticket #(\d+)</tt>.
+For lists, enter two expressions on separate lines. The first selects a
+phrase, and the second selects IDs within it. For example, the following
+matches both numbers in <tt>Issue #890, #789</tt>:</p>
+<pre>[Ii]ssue #?\d+(?:, ?#?\d+)*
+\d+</pre>
+<p>When the second expression has capturing groups, only nonempty captures
+become issue IDs. Otherwise, each nonempty match is an ID. In history,
+<tt>bugtraq:logregex</tt> takes precedence over the message template.
+A blank or invalid expression does not produce issue links.</p>
+
+<p>With <tt>bugtraq:warnifnoissue=true</tt>, the commit, branch/tag and
+revision properties dialogs ask for confirmation if the issue field is empty
+and the configured expression finds no issue number. Pasting a normal web
+address does not satisfy this check. URLs in the comment remain clickable,
+but only configured issue links are targets of <em>Open Bug URL</em>.</p>
+<p>For background on the property convention, see the
+<a href="https://tortoisesvn.net/docs/release/TortoiseSVN_en/tsvn-dug-bugtracker.html">TortoiseSVN guide</a>.
+The examples above describe this plug-in.</p>
 
 <p>Support for issue trackers is covered in the <a href="../reference/commit.html">Commit</a> and
 <a href="../reference/branch-tag.html">Branch/Tag</a> dialogs, and the <a href="../reference/svn-history-view.html">SVN Resource History View</a>.</p>
@@ -40,7 +66,7 @@ with each commit, and supporting a direct link from a log (History) message back
 <p>In the history view, a hyperlink is displayed to launch the issue tracking system in a browser (if configured).
 Many popular issue tracker systems can be integrated with using this approach.</p>
 
-<p><img src="../images/history-with-issuetracker-link.jpg" alt="The issue number is a link back to the web page descring the bug (displayed in a web application configured in the properties)"></p>
+<p><img src="../images/history-with-issuetracker-link.jpg" alt="The issue number is a link back to the web page describing the bug (displayed in a web application configured in the properties)"></p>
 
 <h3>Reference</h3>
 <p>

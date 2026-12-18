@@ -44,6 +44,15 @@ public class Alias implements Comparable {
     this.relativePath = relativePath;
   }
 
+  /** Returns zero when input is outside the supported range for a tag revision. */
+  public static int parseRevision(String input) {
+    try {
+      return Math.max(0, Integer.parseInt(input.trim()));
+    } catch (NumberFormatException e) {
+      return 0;
+    }
+  }
+
   public int getRevision() {
     return revision;
   }

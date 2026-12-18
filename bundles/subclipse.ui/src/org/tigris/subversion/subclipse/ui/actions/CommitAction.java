@@ -24,11 +24,11 @@ import org.eclipse.core.resources.IResourceVisitor;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.dialogs.MessageDialogWithToggle;
-import org.eclipse.jface.operation.IRunnableWithProgress;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.team.core.RepositoryProvider;
 import org.eclipse.team.core.TeamException;
@@ -88,84 +88,90 @@ public class CommitAction extends WorkbenchWindowAction {
    * @see SVNAction#execute(IAction)
    */
   public void execute(IAction action) throws InvocationTargetException, InterruptedException {
-    final IResource[] resources = getSelectedResources();
-    final List resourcesToBeAdded = new ArrayList();
-    final List resourcesToBeDeleted = new ArrayList();
     if (action != null && !action.isEnabled()) {
       action.setEnabled(true);
-    } else {
-      run(
-          new IRunnableWithProgress() {
-            public void run(IProgressMonitor monitor) throws InvocationTargetException {
-              try {
-                // search for modified or added, non-ignored resources in the selection.
-                IResource[] modified =
-                    getChangeSetResources(getModifiedResources(resources, monitor));
-
-                // if no changes since last commit, do not show commit dialog.
-                if (modified.length == 0) {
-                  MessageDialog.openInformation(
-                      getShell(),
-                      Policy.bind("CommitDialog.title"),
-                      Policy.bind("CommitDialog.noChanges")); // $NON-NLS-1$ //$NON-NLS-2$
-                  commit = false;
-                } else {
-                  ProjectProperties projectProperties =
-                      ProjectProperties.getProjectProperties(modified[0]);
-                  commit = confirmCommit(modified, projectProperties);
-                }
-
-                // if commit was not canceled, create a list of any
-                // unversioned resources that were selected and a list of any missing
-                // resources that were selected.
-                if (commit) {
-                  for (int i = 0; i < resourcesToCommit.length; i++) {
-                    IResource resource = resourcesToCommit[i];
-                    ISVNLocalResource svnResource = SVNWorkspaceRoot.getSVNResourceFor(resource);
-                    if (svnResource.exists() && !svnResource.isManaged())
-                      resourcesToBeAdded.add(resource);
-                    if (svnResource.getStatus().isMissing()) resourcesToBeDeleted.add(resource);
-                  }
-                }
-              } catch (TeamException e) {
-                throw new InvocationTargetException(e);
-              }
-            }
-          },
-          true /* cancelable */,
-          PROGRESS_BUSYCURSOR); //$NON-NLS-1$
-
-      if (!commit) {
-        return; // user canceled
-      }
-
-      CommitOperation commitOperation =
-          new CommitOperation(
-              getTargetPart(),
-              resources,
-              (IResource[]) resourcesToBeAdded.toArray(new IResource[resourcesToBeAdded.size()]),
-              (IResource[])
-                  resourcesToBeDeleted.toArray(new IResource[resourcesToBeDeleted.size()]),
-              resourcesToCommit,
-              commitComment,
-              keepLocks);
-      commitOperation.setCanRunAsJob(canRunAsJob);
-      commitOperation.run();
+      return;
     }
+
+    IResource[] resources = getSelectedResources().clone();
+    IResource[] allResources =
+        selectedResources != null ? resources : getSelectedResources(true).clone();
+    var targetPart = getTargetPart();
+    IResource[][] candidates = new IResource[1][];
+    commit = false;
+    run(
+        monitor -> {
+          try {
+            candidates[0] = getModifiedResources(resources, allResources, monitor);
+            checkCanceled(monitor);
+          } catch (OperationCanceledException e) {
+            throw new InterruptedException();
+          } catch (SVNException e) {
+            if (monitor.isCanceled()) throw new InterruptedException();
+            throw new InvocationTargetException(e);
+          }
+        },
+        true,
+        PROGRESS_DIALOG);
+
+    IResource[] modified = getChangeSetResources(candidates[0]);
+    if (modified.length == 0) {
+      MessageDialog.openInformation(
+          getShell(),
+          Policy.bind("CommitDialog.title"),
+          Policy.bind("CommitDialog.noChanges")); // $NON-NLS-1$ //$NON-NLS-2$
+      return;
+    }
+
+    List<IResource> resourcesToBeAdded = new ArrayList<>();
+    List<IResource> resourcesToBeDeleted = new ArrayList<>();
+    try {
+      commit = confirmCommit(modified, ProjectProperties.getProjectProperties(modified[0]));
+      if (!commit) return;
+      for (IResource resource : resourcesToCommit) {
+        ISVNLocalResource svnResource = SVNWorkspaceRoot.getSVNResourceFor(resource);
+        if (svnResource.exists() && !svnResource.isManaged()) resourcesToBeAdded.add(resource);
+        if (svnResource.getStatus().isMissing()) resourcesToBeDeleted.add(resource);
+      }
+    } catch (TeamException e) {
+      throw new InvocationTargetException(e);
+    }
+
+    CommitOperation commitOperation =
+        new CommitOperation(
+            targetPart,
+            resources,
+            resourcesToBeAdded.toArray(IResource[]::new),
+            resourcesToBeDeleted.toArray(IResource[]::new),
+            resourcesToCommit,
+            commitComment,
+            keepLocks);
+    commitOperation.setCanRunAsJob(canRunAsJob);
+    commitOperation.run();
+  }
+
+  private static void checkCanceled(IProgressMonitor monitor) {
+    if (monitor.isCanceled()) throw new OperationCanceledException();
   }
 
   /** get the modified and unadded resources in resources parameter */
   protected IResource[] getModifiedResources(
       IResource[] resources, IProgressMonitor iProgressMonitor) throws SVNException {
     // Mylyn also queries this action before any commit dialog has been opened.
+    IResource[] allResources = selectedResources != null ? resources : getSelectedResources(true);
+    return getModifiedResources(resources, allResources, iProgressMonitor);
+  }
+
+  private IResource[] getModifiedResources(
+      IResource[] resources, IResource[] allResources, IProgressMonitor iProgressMonitor)
+      throws SVNException {
+    checkCanceled(iProgressMonitor);
     statusMap = new HashMap();
     url = null;
     boolean ignoreHiddenChanges =
         SVNProviderPlugin.getPlugin()
             .getPluginPreferences()
             .getBoolean(ISVNCoreConstants.PREF_IGNORE_HIDDEN_CHANGES);
-    // Programmatic callers supply the entire selection, independently of the active view.
-    IResource[] allResources = selectedResources != null ? resources : getSelectedResources(true);
     List allSelections = new ArrayList();
     for (int i = 0; i < allResources.length; i++) allSelections.add(allResources[i]);
     List conflictFiles = new ArrayList();
@@ -173,6 +179,7 @@ public class CommitAction extends WorkbenchWindowAction {
     List unversionedFolders = new ArrayList();
     hasUnaddedResources = false;
     for (int i = 0; i < resources.length; i++) {
+      checkCanceled(iProgressMonitor);
       IResource resource = resources[i];
       ISVNLocalResource svnResource = SVNWorkspaceRoot.getSVNResourceFor(resource);
 
@@ -207,9 +214,11 @@ public class CommitAction extends WorkbenchWindowAction {
       // get adds, deletes, updates and property updates.
       GetStatusCommand command = new GetStatusCommand(svnResource, descend, false);
       command.run(iProgressMonitor);
+      checkCanceled(iProgressMonitor);
       ISVNStatus[] statuses = command.getStatuses();
       boolean switched = false;
       for (int j = 0; j < statuses.length; j++) {
+        checkCanceled(iProgressMonitor);
         if (SVNStatusUtils.isReadyForCommit(statuses[j]) || SVNStatusUtils.isMissing(statuses[j])) {
           IResource currentResource = SVNWorkspaceRoot.getResourceFor(resource, statuses[j]);
           // A removed IFile can be explicitly selected even after Eclipse has dropped its
@@ -460,6 +469,7 @@ public class CommitAction extends WorkbenchWindowAction {
     final List unadded = new ArrayList();
     final SVNException[] exception = new SVNException[] {null};
     for (Iterator iter = resources.iterator(); iter.hasNext(); ) {
+      checkCanceled(iProgressMonitor);
       IResource resource = (IResource) iter.next();
       if (resource.exists()) {
         // visit each resource deeply
@@ -467,6 +477,7 @@ public class CommitAction extends WorkbenchWindowAction {
           resource.accept(
               new IResourceVisitor() {
                 public boolean visit(IResource aResource) {
+                  checkCanceled(iProgressMonitor);
                   ISVNLocalResource svnResource = SVNWorkspaceRoot.getSVNResourceFor(aResource);
                   // skip ignored resources and their children
                   try {

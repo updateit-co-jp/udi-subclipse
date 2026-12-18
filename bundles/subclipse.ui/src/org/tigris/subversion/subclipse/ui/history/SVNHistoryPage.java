@@ -2364,17 +2364,26 @@ public class SVNHistoryPage extends HistoryPage
     return showRevisionsAction;
   }
 
-  private SVNRevisionRange[] getRevisionRanges(
-      IStructuredSelection selected, ISVNRemoteResource source) {
+  static SVNRevisionRange[] getRevisionRanges(
+      IStructuredSelection selected,
+      ISVNRemoteResource source,
+      LogEntryChangePath[] cachedPaths,
+      IProgressMonitor monitor)
+      throws InterruptedException {
     if (source == null || source.getUrl() == null) return new SVNRevisionRange[0];
     String path = source.getRepositoryRelativePath();
     if (path == null) return new SVNRevisionRange[0];
     long[] revisions = new long[selected.size()];
     int index = 0;
     for (Object row : selected) {
+      if (monitor.isCanceled()) throw new InterruptedException();
       if (!(row instanceof ILogEntry entry) || entry.getRevision() == null)
         return new SVNRevisionRange[0];
-      LogEntryChangePath[] paths = entry.getLogEntryChangePaths();
+      LogEntryChangePath[] paths =
+          cachedPaths != null && cachedPaths.length != 0 && cachedPaths[0].getLogEntry() == entry
+              ? cachedPaths
+              : entry.getLogEntryChangePaths();
+      if (monitor.isCanceled()) throw new InterruptedException();
       if (paths == null || paths.length == 0) return new SVNRevisionRange[0];
       for (LogEntryChangePath change : paths) {
         // A subsequent row must not re-enable a selection containing the original add.
@@ -2391,7 +2400,6 @@ public class SVNHistoryPage extends HistoryPage
     IResource target = resource;
     ISVNRemoteResource source = remoteResource;
     IStructuredSelection selected = tableHistoryViewer.getStructuredSelection();
-    SVNRevisionRange[] ranges = getRevisionRanges(selected, source);
     boolean single = selected.size() == 1;
     IAction action =
         new Action() {
@@ -2406,7 +2414,34 @@ public class SVNHistoryPage extends HistoryPage
 
           @Override
           public void run() {
-            if (ranges.length == 0 || !isCurrent()) return;
+            if (!isCurrent()) return;
+            // Snapshot UI-owned paths before starting the worker. Each path carries its exact row.
+            LogEntryChangePath[] cachedPaths =
+                currentLogEntryChangePath == null ? null : currentLogEntryChangePath.clone();
+            SVNRevisionRange[][] result = new SVNRevisionRange[1][];
+            try {
+              PlatformUI.getWorkbench()
+                  .getProgressService()
+                  .run(
+                      true,
+                      true,
+                      monitor -> result[0] = getRevisionRanges(selected, source, cachedPaths, monitor));
+            } catch (InterruptedException e) {
+              return;
+            } catch (InvocationTargetException e) {
+              SVNUIPlugin.openError(
+                  getSite().getShell(), null, null, e, SVNUIPlugin.LOG_NONTEAM_EXCEPTIONS);
+              return;
+            }
+            if (!isCurrent()) return;
+            SVNRevisionRange[] ranges = result[0];
+            if (ranges.length == 0) {
+              MessageDialog.openInformation(
+                  getSite().getShell(),
+                  getText(),
+                  Policy.bind("HistoryView.revertChangesUnavailable")); //$NON-NLS-1$
+              return;
+            }
             if (!MessageDialog.openConfirm(
                     getSite().getShell(),
                     Policy.bind(
@@ -2448,7 +2483,15 @@ public class SVNHistoryPage extends HistoryPage
     }
     action.setImageDescriptor(
         SVNUIPlugin.getPlugin().getImageDescriptor(ISVNUIConstants.IMG_MENU_MARKMERGED));
-    action.setEnabled(ranges.length != 0);
+    boolean eligible = target != null && target.isAccessible() && source != null && !selected.isEmpty();
+    for (Object row : selected) {
+      if (!(row instanceof ILogEntry entry) || entry.getRevision() == null
+          || entry.getRevision().getNumber() <= 0) {
+        eligible = false;
+        break;
+      }
+    }
+    action.setEnabled(eligible);
     return action;
   }
 

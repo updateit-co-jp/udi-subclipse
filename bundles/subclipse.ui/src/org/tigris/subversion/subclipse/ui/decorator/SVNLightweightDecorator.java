@@ -813,7 +813,7 @@ public class SVNLightweightDecorator extends LabelProvider
   }
 
   private void setDateFormat(String dateFormatPattern) {
-    if (dateFormatPattern == null || dateFormatPattern.length() == 0) {
+    if (dateFormatPattern == null || dateFormatPattern.trim().length() == 0) {
       dateFormat = DateFormat.getInstance();
     } else {
       try {

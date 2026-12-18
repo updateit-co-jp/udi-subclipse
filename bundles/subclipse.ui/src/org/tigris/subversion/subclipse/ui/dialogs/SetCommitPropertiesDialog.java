@@ -36,7 +36,6 @@ import org.tigris.subversion.subclipse.ui.SVNUIPlugin;
 import org.tigris.subversion.subclipse.ui.comments.CommitCommentArea;
 import org.tigris.subversion.subclipse.ui.settings.CommentProperties;
 import org.tigris.subversion.subclipse.ui.settings.ProjectProperties;
-import org.tigris.subversion.subclipse.ui.util.LinkList;
 import org.tigris.subversion.svnclientadapter.SVNRevision;
 
 public class SetCommitPropertiesDialog extends SubclipseTrayDialog {
@@ -209,9 +208,8 @@ public class SetCommitPropertiesDialog extends SubclipseTrayDialog {
       if (projectProperties.getLogregex() != null) {
 
         try {
-          LinkList linkList = projectProperties.getLinkList(commitCommentArea.getComment());
-          String[] urls = linkList.getUrls();
-          issueCount += urls.length;
+          issueCount +=
+              projectProperties.getIssueLinks(commitCommentArea.getComment()).getTexts().length;
 
         } catch (Exception e) {
           handle(e, null, null);

@@ -2,6 +2,7 @@
 # Install the actual site ZIP on fresh Linux x86_64 platforms with the same JDK.
 set -euo pipefail
 if [[ -n "${ECLIPSE_ARCHIVES:-}" ]]; then ECLIPSE_ARCHIVES=$(realpath "$ECLIPSE_ARCHIVES"); fi
+dropins=${1:+$(realpath "$1")}
 cd "$(dirname "$0")/.."
 project=$PWD
 site=$(python3 -c 'from pathlib import Path; site, = Path("releng/update-site/target").glob("*.zip"); print("jar:" + site.resolve().as_uri() + "!/")')
@@ -39,6 +40,7 @@ cat "$scratch/old.log"
 grep -E 'org\.eclipse\.platform\.feature\.group.*4\.36\.0' "$scratch/old.log"
 
 platform 4.36 202505281830 cbd9055e959bd951d0cc52d9511db7ce6409618e4cba06a7f8f8f043510f3fd6ce2ddc846e8db5a52f79c941b41db6e78ed249bb4355999f22999f2ac9d6a67d
+if [[ -n "$dropins" ]]; then cp -a "$PWD" "$scratch/dropins"; fi
 director -repository "$site" -installIU "$feature"
 director -listInstalledRoots | grep -F "$feature/"
 
@@ -77,10 +79,21 @@ cat >"$probe/plugin.xml" <<'EOF'
   </extension>
 </plugin>
 EOF
-jar cfm plugins/jp.updateit.coretest_1.0.0.jar "$probe/manifest" \
+jar cfm "$probe/jp.updateit.coretest_1.0.0.jar" "$probe/manifest" \
     -C "$probe" plugin.xml -C "$probe" startup
-printf 'jp.updateit.coretest,1.0.0,plugins/jp.updateit.coretest_1.0.0.jar,4,false\n' \
-    >>configuration/org.eclipse.equinox.simpleconfigurator/bundles.info
-timeout 60 java -Duser.home="$scratch" -Dsubclipse.verify.javahl="$with_javahl" \
-    -jar plugins/org.eclipse.equinox.launcher_*.jar \
-    -nosplash -clean -consoleLog -data "$scratch/workspace" -application jp.updateit.coretest.check
+startup() {
+    local workspace=$1 verify_javahl=$2
+    cp "$probe/jp.updateit.coretest_1.0.0.jar" plugins/
+    printf 'jp.updateit.coretest,1.0.0,plugins/jp.updateit.coretest_1.0.0.jar,4,false\n' \
+        >>configuration/org.eclipse.equinox.simpleconfigurator/bundles.info
+    timeout 60 java -Duser.home="$scratch" -Dsubclipse.verify.javahl="$verify_javahl" \
+        -jar plugins/org.eclipse.equinox.launcher_*.jar \
+        -nosplash -clean -consoleLog -data "$workspace" -application jp.updateit.coretest.check
+}
+startup "$scratch/workspace" "$with_javahl"
+
+if [[ -n "$dropins" ]]; then
+    cd "$scratch/dropins"
+    unzip -q "$dropins" -d dropins
+    startup "$scratch/workspace-dropins" false
+fi

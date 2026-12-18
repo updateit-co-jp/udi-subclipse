@@ -46,7 +46,12 @@ class StageWindowsTest(unittest.TestCase):
         stage(self.root, self.api, self.source)
         for path in self.source.iterdir():
             self.assertEqual((self.out / path.name).read_bytes(), path.read_bytes())
-        self.assertEqual(8, len((self.out / "SHA256SUMS").read_text().splitlines()))
+        lines = (self.out / "SHA256SUMS").read_text().splitlines()
+        names = [line.split("  ", 1)[1] for line in lines]
+        self.assertEqual(["lib/adapter-javahl.jar", "lib/svn-javahl.jar",
+                          *["native/" + name for name in sorted((*NOTICES, JNI,
+                                                               "libsvn_client-1.dll",
+                                                               "libapr-1.dll"))]], names)
 
     def test_external_runtime_imports(self):
         self.client.write_bytes(imports("ODBC32.dll", "VCRUNTIME140.dll"))

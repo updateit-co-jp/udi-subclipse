@@ -14,7 +14,6 @@ import org.tigris.subversion.subclipse.ui.Policy;
 import org.tigris.subversion.subclipse.ui.SVNUIPlugin;
 import org.tigris.subversion.subclipse.ui.dialogs.BranchTagPropertyUpdateDialog;
 import org.tigris.subversion.subclipse.ui.settings.ProjectProperties;
-import org.tigris.subversion.subclipse.ui.util.LinkList;
 import org.tigris.subversion.svnclientadapter.ISVNClientAdapter;
 import org.tigris.subversion.svnclientadapter.ISVNInfo;
 import org.tigris.subversion.svnclientadapter.ISVNProperty;
@@ -150,9 +149,8 @@ public class BranchTagWizard extends Wizard implements IClosableWizard {
       if (projectProperties.getLogregex() != null) {
 
         try {
-          LinkList linkList = projectProperties.getLinkList(commentPage.getComment());
-          String[] urls = linkList.getUrls();
-          issueCount += urls.length;
+          issueCount +=
+              projectProperties.getIssueLinks(commentPage.getComment()).getTexts().length;
 
         } catch (Exception e) {
           handle(e, null, null);
