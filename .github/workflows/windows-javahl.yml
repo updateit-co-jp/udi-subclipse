@@ -4,7 +4,7 @@ on:
   push:
     branches: [feature/dots-86-windows-release-ci]
   pull_request:
-    branches: [master, feature/dots-86-javahl-windows-p2, feature/dots-86-windows-release-ci]
+    branches: [master, feature/dots-86-javahl-windows-p2, feature/dots-86-windows-release-ci, test/dots-1-atomic-javahl]
   workflow_call:
     inputs:
       mode:
@@ -103,6 +103,28 @@ jobs:
         path: .legacy-p2-fixture
         sparse-checkout: 1.8.12
         persist-credentials: false
+    - name: Provision temporary Windows HTTPS test server
+      if: github.event_name == 'pull_request' && env.MODE == 'candidate'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $installer = Join-Path $env:RUNNER_TEMP 'setup-2.941.x86_64.exe'
+        curl.exe -fLsS --retry 3 -o $installer 'https://cygwin.com/setup/setup-2.941.x86_64.exe'
+        if ($LASTEXITCODE -ne 0) { throw 'Download the pinned Cygwin installer' }
+        if ((Get-FileHash -Algorithm SHA512 $installer).Hash -ne '9bbbd4de497842446af58af875590ace5d8fa3c557cd7e27328569dfa68e58213da1cc1a6fb7102d4f0f01be38e0b92c6fa74f61b6eb7351a0481ca4bd9e8781') {
+          throw 'Cygwin installer SHA-512 mismatch'
+        }
+        $fixture = Join-Path $env:RUNNER_TEMP 'dav-tools'
+        $cache = Join-Path $env:RUNNER_TEMP 'dav-package-cache'
+        New-Item -ItemType Directory -Path $fixture, $cache | Out-Null
+        # The installer checks its signed package index; this root is only used for test subprocesses.
+        $installArgs = @('-q', '-B', '-O', '-n', '-N', '-d', '-s', 'https://mirrors.mit.edu/cygwin/',
+                         '-R', ('"{0}"' -f $fixture), '-l', ('"{0}"' -f $cache),
+                         '-P', 'subversion-httpd,httpd-mod_ssl,httpd-tools,openssl')
+        $setup = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+        if ($setup.ExitCode -ne 0) { throw "Test server package setup failed ($($setup.ExitCode))" }
+        if (!(Test-Path (Join-Path $fixture 'usr/sbin/httpd.exe'))) { throw 'Cygwin HTTP server not installed' }
+        "HTTPS_TOOLS=$fixture" >> $env:GITHUB_ENV
     - name: Verify Eclipse new installation and dev1 upgrade
       shell: pwsh
       env:
@@ -123,7 +145,7 @@ jobs:
         if ((Get-FileHash -Algorithm SHA256 $old).Hash -ne '74594365b5086b49026d42156299633484434137b05600b1ce079b9f2f84fb38') {
           throw 'Legacy site SHA-256 mismatch'
         }
-        & ./releng/javahl/test-windows-eclipse.ps1 -SiteZip $env:WINDOWS_SITE -EclipseZip $target -LegacySiteZip $old -LegacySvnKitRepository (Join-Path $env:GITHUB_WORKSPACE '.legacy-p2-fixture/1.8.12') -TempDir (Join-Path $env:RUNNER_TEMP 'subclipse-p2-check')
+        & ./releng/javahl/test-windows-eclipse.ps1 -SiteZip $env:WINDOWS_SITE -EclipseZip $target -LegacySiteZip $old -LegacySvnKitRepository (Join-Path $env:GITHUB_WORKSPACE '.legacy-p2-fixture/1.8.12') -TempDir (Join-Path $env:RUNNER_TEMP 'subclipse-p2-check') -HttpsTools $env:HTTPS_TOOLS
     - name: Archive approved Windows release asset only
       if: inputs.mode == 'release'
       id: windows-archive

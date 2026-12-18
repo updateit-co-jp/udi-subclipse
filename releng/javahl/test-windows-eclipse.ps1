@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string] $LegacySiteZip,
     [Parameter(Mandatory)][string] $EclipseZip,
     [string] $LegacySvnKitRepository,
+    [string] $HttpsTools,
     [string] $WindowsFeature = 'jp.updateit.subclipse.javahl.win32.feature.group',
     [string] $JavaHLVersion = '1.15.0'
 )
@@ -21,6 +22,9 @@ $pythonArgs = @(
 )
 if ($LegacySvnKitRepository) {
     $pythonArgs += @('--legacy-svnkit', $LegacySvnKitRepository)
+}
+if ($HttpsTools) {
+    $pythonArgs += @('--https-tools', $HttpsTools)
 }
 & python @pythonArgs
 exit $LASTEXITCODE

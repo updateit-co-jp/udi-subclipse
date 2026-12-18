@@ -281,6 +281,12 @@ class Runner:
         fresh_version = self.installed_root("fresh-list", fresh, CORE_IU)
         jar = self.build_probe(fresh)
         self.probe("fresh", fresh, jar, self.root / "fresh-workspace")
+        https_tools = getattr(self.args, "https_tools", None)
+        if https_tools:
+            from windows_https_fixture import server
+            with server(https_tools, self.fixture / "https-fixture"):
+                self.probe("https-untrusted", fresh, jar, self.root / "https-untrusted-workspace")
+                self.probe("https", fresh, jar, self.root / "https-workspace")
         self.upgrade(candidate, fresh_version, jar)
         if self.args.legacy_svnkit:
             # No fixture files (including the working copy) carry over from the JavaHL seed.
@@ -305,6 +311,7 @@ def main():
     for key in ("site", "work", "legacy", "eclipse"):
         parser.add_argument("--" + key, required=True, type=Path)
     parser.add_argument("--legacy-svnkit", type=Path)
+    parser.add_argument("--https-tools", type=Path)
     parser.add_argument("--feature", required=True)
     parser.add_argument("--version", required=True)
     args = parser.parse_args()

@@ -4,6 +4,7 @@
  */
 package jp.updateit.subclipse.p2smoke;
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -16,6 +17,8 @@ import org.tigris.subversion.clientadapter.Activator;
 import org.tigris.subversion.subclipse.core.SVNException;
 import org.tigris.subversion.subclipse.core.SVNProviderPlugin;
 import org.tigris.subversion.svnclientadapter.ISVNClientAdapter;
+import org.tigris.subversion.svnclientadapter.ISVNPromptUserPassword;
+import org.tigris.subversion.svnclientadapter.SVNClientException;
 import org.tigris.subversion.svnclientadapter.SVNRevision;
 import org.tigris.subversion.svnclientadapter.SVNUrl;
 
@@ -39,6 +42,8 @@ public final class EclipseWindowsSmoke implements IApplication {
         "unexpected Subclipse core version");
     if (mode.equals("broken")) {
       testMissingLibrary();
+    } else if (mode.equals("https") || mode.equals("https-untrusted")) {
+      testHttps(root, version, mode.equals("https"));
     } else {
       require(mode.equals("fresh") || mode.equals("legacy") || mode.equals("upgrade"), "mode");
       testLocalRepository(mode, root, version, Boolean.parseBoolean(args[4]));
@@ -76,6 +81,62 @@ public final class EclipseWindowsSmoke implements IApplication {
     require(Activator.getDefault().getClientAdapter("svnkit") == null, "SVNKit fallback");
     require(Activator.getDefault().getClientAdapter("commandline") == null, "command-line fallback");
     require(Activator.getDefault().getClientAdapter("javahl") == null, "JavaHL fallback");
+  }
+
+  private static void testHttps(Path root, String version, boolean trusted) throws Exception {
+    Path fixture = root.resolve("https-fixture");
+    String location = Files.readString(fixture.resolve("url.txt")).strip();
+    require(location.matches("https://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/svn"), "loopback URL required");
+    SVNUrl repository = new SVNUrl(location);
+    var core = SVNProviderPlugin.getPlugin();
+    var manager = core.getSVNClientManager();
+    manager.setConfigDir(fixture.resolve(trusted ? "trusted" : "untrusted").toFile());
+    String password = trusted ? Files.readString(fixture.resolve("password.txt")).strip() : "";
+    int[] prompts = new int[2]; // password, certificate failures
+    var prompt = (ISVNPromptUserPassword) Proxy.newProxyInstance(
+        ISVNPromptUserPassword.class.getClassLoader(), new Class<?>[] {ISVNPromptUserPassword.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "prompt", "promptUser" -> {
+            require(String.valueOf(args[0]).contains(location.substring(0, location.length() - 4)),
+                "authentication challenge must refer to the disposable fixture");
+            prompts[0]++;
+            yield trusted;
+          }
+          case "askTrustSSLServer" -> {
+            prompts[1]++;
+            yield ISVNPromptUserPassword.Reject;
+          }
+          case "getUsername" -> "fixture";
+          case "getPassword" -> password;
+          case "askYesNo", "userAllowedSave", "promptSSH", "promptSSL" -> false;
+          case "getSSHPort" -> 0;
+          case "toString" -> "Loopback test authentication";
+          default -> null;
+        });
+    // Use the same repo/core client and callback dispatch as Eclipse, without modal dialogs.
+    core.setSvnPromptUserPassword(prompt);
+    ISVNClientAdapter client = core.getSVNClient();
+    try {
+      require(client.getClass().getName().endsWith(".JhlClientAdapter"), "JavaHL was not selected");
+      inspectVersions(version);
+      if (trusted) {
+        exercise(client, repository, fixture.resolve("checked-out"), fixture.resolve("observer"), ORIGINAL);
+        require(prompts[0] > 0, "the Eclipse credential callback was not called");
+        require(prompts[1] == 0, "the configured fixture authority did not validate the certificate");
+        System.out.println("PASS: Eclipse JavaHL checkout, commit and update over authenticated HTTPS");
+      } else {
+        try {
+          client.checkout(repository, fixture.resolve("must-not-checkout").toFile(), SVNRevision.HEAD, true);
+          throw new AssertionError("Checkout accepted an untrusted certificate");
+        } catch (SVNClientException expected) {
+          require(prompts[1] > 0 && prompts[0] == 0, "untrusted TLS did not stop before authentication");
+        }
+        System.out.println("PASS: Eclipse JavaHL rejected the unknown CA before requesting credentials");
+      }
+    } finally {
+      manager.returnSVNClient(client);
+      core.setSvnPromptUserPassword(null);
+    }
   }
 
   private static void testLocalRepository(String mode, Path root, String version, boolean migrateSvnKit) throws Exception {
