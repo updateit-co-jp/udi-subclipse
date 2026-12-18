@@ -54,6 +54,11 @@ API JAR とすべての dylib を各 ZIP の `SHA256SUMS` と再照合し、両 
 
 ## 実機で別途必要な確認
 
+Eclipse への導入後は、インストール詳細の「プラグイン」で
+`jp.updateit.subclipse.javahl.macosx.aarch64` または `jp.updateit.subclipse.javahl.macosx.x86_64` を選び、プラグイン情報から
+`LICENSE`、`NOTICE`、`PROVENANCE.md`、`SHA256SUMS` をオフラインで開けることも確認します。
+候補 ZIP の検査はフラグメントの展開指定と相対リンクを確認しますが、実機での表示確認は別途必要です。
+
 1. [#62](https://github.com/updateit-co-jp/udi-subclipse/pull/62) のスモーク試験で対象機の JavaHL を確認し、その後に実際の Eclipse 4.36 以上へ導入します。Apple Silicon 版と Intel 版の双方で実施してください。ネイティブコードの署名要件、対応 OS 版、外部の JavaHL なし／同版ありをそれぞれ確認します。
 2. macOS Cocoa の JVM アーキテクチャに対応するフラグメント1つとホストだけが選ばれることを確認します。起動時は同一 JVM の [HotSpot のライブラリ一覧](https://github.com/openjdk/jdk21u/blob/master/src/hotspot/os/bsd/os_bsd.cpp) を `VM.dynlibs` で取得し、JNI・libsvn の実ロード元と版を照合します。非対応 JVM、一覧形式が不明な場合や別の libsvn が既にロードされている場合は使用不可です。
 3. Eclipse の SVN ビューから使い捨てリポジトリのチェックアウト、差分、コミット、別の作業コピーへの更新を確認します。既存環境からの更新、HTTPS 認証、証明書の扱い、依存不足時の案内を別途確認してください。テスト用ヘッダーでの p2 検査や Linux 上での試験は、これらに代わりません。

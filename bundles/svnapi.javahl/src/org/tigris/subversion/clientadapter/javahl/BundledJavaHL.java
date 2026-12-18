@@ -9,10 +9,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 import org.apache.subversion.javahl.NativeResources;
 import org.apache.subversion.javahl.types.Version;
 import org.eclipse.core.runtime.FileLocator;
@@ -94,7 +91,8 @@ public final class BundledJavaHL implements ISVNClientWrapper {
     String os = Platform.getOS();
     String arch = Platform.getOSArch();
     boolean mac = Platform.OS_MACOSX.equals(os);
-    if (!(Platform.OS_LINUX.equals(os) && Platform.ARCH_X86_64.equals(arch))
+    boolean windows = Platform.OS_WIN32.equals(os) && Platform.ARCH_X86_64.equals(arch);
+    if (!windows && !(Platform.OS_LINUX.equals(os) && Platform.ARCH_X86_64.equals(arch))
         && !(mac && (Platform.ARCH_AARCH64.equals(arch) || Platform.ARCH_X86_64.equals(arch)))) {
       throw new IllegalStateException("Unsupported JavaHL platform: " + os + " " + arch);
     }
@@ -103,7 +101,8 @@ public final class BundledJavaHL implements ISVNClientWrapper {
       throw new IllegalStateException("Missing JavaHL fragment for " + os + " " + arch + ".");
     }
     Path dir = Path.of(FileLocator.toFileURL(fragment.getEntry("native/")).toURI()).toRealPath();
-    Path jni = dir.resolve(mac ? "libsvnjavahl-1.dylib" : "libsvnjavahl-1.so").toRealPath();
+    String suffix = windows ? ".dll" : mac ? ".dylib" : ".so";
+    Path jni = dir.resolve("libsvnjavahl-1" + suffix).toRealPath();
     if (!jni.startsWith(dir)) {
       throw new IllegalStateException("The JNI file is outside its installed fragment.");
     }
@@ -115,9 +114,17 @@ public final class BundledJavaHL implements ISVNClientWrapper {
         throw new IllegalStateException("Remove -D" + NATIVE_PROPERTY
             + " from the Eclipse launch options to use the bundled JavaHL.");
       }
+      if (windows) {
+        WindowsNativeLibraries.load(jni);
+        checkNativePaths(dir, jni, true);
+      }
       // Limit the setting to initialization and restore it even when JavaHL fails to load.
       System.setProperty(NATIVE_PROPERTY, jni.toString());
       try {
+        // JavaHL retries by library name if loading the specified path fails. Load it
+        // first in this bundle's class loader so a missing dependency stops here.
+        System.load(jni.toString());
+        checkNativePaths(dir, jni, true);
         NativeResources.loadNativeLibrary();
       } finally {
         if (external == null) {
@@ -153,26 +160,11 @@ public final class BundledJavaHL implements ISVNClientWrapper {
   }
 
   private static void checkNativePaths(Path dir, Path jni, boolean loaded) throws IOException {
-    List<String> paths = Platform.OS_MACOSX.equals(Platform.getOS())
-        ? MacLibraryPaths.read() : linuxLibraryPaths();
-    Set<Path> mapped = new HashSet<>();
-    for (String entry : paths) {
-      Path path = Path.of(entry);
-      if (path.getFileName() == null) continue;
-      String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-      if (name.startsWith("libsvn_") || NativeLibraryNames.isJavaHlJni(name)) {
-        if (!path.isAbsolute()) throw new IOException("Relative Subversion native library path.");
-        mapped.add(path.toRealPath());
-      }
-    }
-    boolean jniMapped = mapped.remove(jni);
-    if (mapped.stream().anyMatch(p -> !p.startsWith(dir)
-        || NativeLibraryNames.isJavaHlJni(p.getFileName().toString()))) {
-      throw new IllegalStateException("Another Subversion native library is already loaded.");
-    }
-    if (loaded && (!jniMapped
-        || mapped.stream().noneMatch(p -> p.getFileName().toString().startsWith("libsvn_client-")))) {
-      throw new IllegalStateException("Bundled JNI or libsvn_client was not loaded.");
-    }
+    List<String> paths = switch (Platform.getOS()) {
+      case Platform.OS_MACOSX -> MacLibraryPaths.read();
+      case Platform.OS_WIN32 -> WindowsNativeLibraries.read();
+      default -> linuxLibraryPaths();
+    };
+    NativeLibraryInventory.verify(dir, jni, loaded, paths);
   }
 }

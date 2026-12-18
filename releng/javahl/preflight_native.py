@@ -12,8 +12,9 @@ WINDOWS_SYSTEM = {
     "advapi32.dll", "bcrypt.dll", "crypt32.dll", "kernel32.dll", "msvcrt.dll",
     "mswsock.dll", "ntdll.dll", "ole32.dll", "rpcrt4.dll", "secur32.dll",
     "shell32.dll", "shfolder.dll", "ucrtbase.dll", "user32.dll", "version.dll",
-    "ws2_32.dll",
+    "odbc32.dll", "wldap32.dll", "ws2_32.dll",
 }
+WINDOWS_REDISTRIBUTABLE = {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
 
 
 def check_dll(data, names, *, reject_bundled_delay=False):
@@ -69,6 +70,7 @@ def check_dll(data, names, *, reject_bundled_delay=False):
                 # initial load. A bundled delay import could be resolved later.
                 raise ValueError(f"unsupported delayed sibling: {name}")
             if (name not in names and name not in WINDOWS_SYSTEM
+                    and name not in WINDOWS_REDISTRIBUTABLE
                     and not name.startswith(("api-ms-win-", "ext-ms-win-"))):
                 kind = "delay-load" if index == 13 else "import"
                 raise ValueError(f"missing {kind}: {name}")

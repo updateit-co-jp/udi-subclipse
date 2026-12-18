@@ -1,6 +1,6 @@
 # JavaHL 同梱候補の事前検査（Linux x86_64）
 
-macOS の開発用サイトは [macOS 版 JavaHL の同梱候補を検証する](macos-candidate.md) を参照してください。
+他の OS の開発用サイトは [macOS 版](macos-candidate.md) と [Windows x86_64 版](windows-candidate.md) の手順を参照してください。
 
 Eclipse に組み込む前に、出荷候補の JavaHL API JAR、JNI、本体 libsvn の組み合わせを検証する。JDK 21、Bash、coreutils と `/proc` が必要。旧版の切り分けにも同じ手順を使える。
 
