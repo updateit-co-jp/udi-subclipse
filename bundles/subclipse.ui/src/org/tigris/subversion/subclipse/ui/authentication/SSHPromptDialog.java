@@ -67,7 +67,10 @@ public class SSHPromptDialog extends SubclipseTrayDialog {
     this.sshPort = sshPort;
     this.maySave = maySave;
     keyFiles =
-        SVNUIPlugin.getPlugin().getRepositoryManager().getKeyFilesManager().getPreviousKeyFiles();
+        SVNUIPlugin.getPlugin()
+            .getRepositoryManager()
+            .getKeyFilesManager()
+            .getPreviousKeyFilePaths();
   }
 
   protected Control createDialogArea(Composite parent) {

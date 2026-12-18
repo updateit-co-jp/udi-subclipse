@@ -33,3 +33,11 @@ python3 -B releng/tests/test_svnkit_free_site.py
 | JavaHL が使えない | 隔離した試験環境で JavaHL 未導入、または JNI が導入されていない状態をそれぞれ用意する。 | Eclipse の起動とチーム → SVN の設定が利用できる。SVN 操作には JavaHL の導入案内が出て、既存の SVNKit に戻らない。 |
 
 既存作業コピーの形式は暗黙に変更しない。更新の確認には配布 ZIP を使い、手作業で構成した Eclipse での SVN 操作だけを合格としない。資格情報や本番の作業コピーは使用しない。
+
+旧本体（例：dev1）に JavaHL feature だけを追加しても移行にはならない。旧本体も
+`4.3.5` のため、数値版だけでは JavaHL 専用の本体と区別できない。同梱 JavaHL
+ホストは p2 で専用本体が提供する capability を要求し、旧本体との組み合わせを拒否する。
+更新時は、本体と対象 OS の JavaHL feature を同じ操作で切り替える。p2 director では
+`-listInstalledRoots` で本体 IU の完全な旧版を確認し、その版の本体を
+`-uninstallIU`、新しい本体と JavaHL feature を `-installIU` に指定して
+**1 回の呼び出し**で実行する。独立して導入した旧 SVNKit feature は削除対象に含めない。

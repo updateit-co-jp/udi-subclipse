@@ -129,6 +129,9 @@ jobs:
           bash releng/verify-platform.sh
         fi
 
+    - name: Test JavaHL client selection
+      run: sh tests/client-adapter/run.sh
+
     - name: Archive Update Site
       id: archive
       uses: actions/upload-artifact@v5

@@ -10,8 +10,6 @@
 package org.tigris.subversion.subclipse.core;
 
 import java.io.File;
-import java.util.HashMap;
-import java.util.Set;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.tigris.subversion.clientadapter.Activator;
@@ -25,11 +23,10 @@ import org.tigris.subversion.svnclientadapter.SVNClientException;
  */
 public class SVNClientManager {
   private static String DEFAULT_ADMIN_DIR = ".svn";
-  private String svnClientInterface;
   private String svnAdminDir = null;
-  private File configDir = null;
+  private volatile File configDir;
   private boolean fetchChangePathOnDemand = true;
-  private HashMap<String, ISVNClientAdapter> cachedClients = null;
+  private volatile ISVNClientAdapter cachedClient;
 
   public static final String UNABLE_TO_LOAD_DEFAULT_CLIENT = "Unable to load default SVN Client";
 
@@ -37,22 +34,12 @@ public class SVNClientManager {
 
   public void shutdown(IProgressMonitor monitor) throws CoreException {}
 
-  /**
-   * set the client interface to use
-   *
-   * @param svnClientInterface
-   */
-  public void setSvnClientInterface(String svnClientInterface) {
-    this.svnClientInterface = svnClientInterface;
-  }
+  /** @deprecated JavaHL is required. Retained as a no-op for compatibility. */
+  @Deprecated
+  public void setSvnClientInterface(String svnClientInterface) {}
 
-  /**
-   * get the current svn client interface used
-   *
-   * @return
-   */
   public String getSvnClientInterface() {
-    return svnClientInterface;
+    return Activator.JAVAHL_CLIENT;
   }
 
   public String getSvnAdminDirectory() {
@@ -60,42 +47,52 @@ public class SVNClientManager {
     return svnAdminDir;
   }
 
-  /** @param configDir The configDir to set. */
+  /** Updates the configuration directory for future and already-cached clients. */
   public void setConfigDir(File configDir) {
     this.configDir = configDir;
-    if (cachedClients == null) return;
-
-    // Update configDir in stored clients
-    Set<String> keys = cachedClients.keySet();
-    for (String key : keys) {
-      ISVNClientAdapter svnClient = cachedClients.get(key);
-      if (svnClient != null) {
-        try {
-          svnClient.setConfigDirectory(configDir);
-        } catch (SVNClientException e) {
-          break;
-        }
+    ISVNClientAdapter client = cachedClient;
+    if (client != null) {
+      try {
+        client.setConfigDirectory(configDir);
+      } catch (SVNClientException e) {
+        SVNProviderPlugin.log(SVNException.wrapException(e));
       }
     }
   }
 
-  /**
-   * @return the cached ISVNClientAdapter for the client interface
-   * @throws SVNClientException
-   */
+  /** Returns a native JavaHL client or reports the missing prerequisite. */
   public ISVNClientAdapter getSVNClient() throws SVNException {
-    ISVNClientAdapter svnClient = this.getAdapter(svnClientInterface);
-    if (svnClient == null) {
-      svnClient = this.getAdapter(null);
+    ISVNClientAdapter cached = cachedClient;
+    if (cached != null) return cached;
+
+    // Native provider initialization can synchronously call the UI to report an error.
+    // Do not hold the manager monitor while calling into the native provider.
+    Activator adapters = Activator.getDefault();
+    ISVNClientAdapter client =
+        adapters == null ? null : adapters.getClientAdapter(Activator.JAVAHL_CLIENT);
+    if (client == null) {
+      throw new SVNException(Policy.bind("SVNClientManager.javahlRequired")); //$NON-NLS-1$
     }
-    if (svnClient == null) throw new SVNException("No client adapters available.");
-    return svnClient;
+    try {
+      setupClientAdapter(client);
+      if (client.isThreadsafe()) cachedClient = client;
+      return client;
+    } catch (SVNException | RuntimeException | Error setupFailure) {
+      // A failed setup leaves no caller to release the native client.
+      try {
+        returnSVNClient(client);
+      } catch (RuntimeException | Error cleanupFailure) {
+        if (cleanupFailure != setupFailure) setupFailure.addSuppressed(cleanupFailure);
+      }
+      throw setupFailure;
+    }
   }
 
   private void setupClientAdapter(ISVNClientAdapter svnClient) throws SVNException {
-    if (configDir != null) {
+    File directory = configDir;
+    if (directory != null) {
       try {
-        svnClient.setConfigDirectory(configDir);
+        svnClient.setConfigDirectory(directory);
       } catch (SVNClientException e) {
         throw SVNException.wrapException(e);
       }
@@ -103,27 +100,6 @@ public class SVNClientManager {
     if (SVNProviderPlugin.getPlugin().getSvnPromptUserPassword() != null)
       svnClient.addPasswordCallback(SVNProviderPlugin.getPlugin().getSvnPromptUserPassword());
     if (svnAdminDir == null) svnAdminDir = svnClient.getAdminDirectoryName();
-  }
-
-  private ISVNClientAdapter getAdapter(String key) throws SVNException {
-    ISVNClientAdapter client = null;
-    if (key == null) {
-      key = "default";
-    }
-    if (cachedClients != null) // See if we have cached a client
-    client = (ISVNClientAdapter) cachedClients.get(key);
-    if (client == null) {
-      if (!key.equals("default"))
-        client = Activator.getDefault().getClientAdapter(svnClientInterface);
-
-      if (client == null) client = Activator.getDefault().getAnyClientAdapter();
-
-      if (client == null) throw new SVNException(UNABLE_TO_LOAD_DEFAULT_CLIENT);
-
-      setupClientAdapter(client);
-      if (client.isThreadsafe()) cacheClient(key, client);
-    }
-    return client;
   }
 
   /** @return Returns the fetchChangePathOnDemand. */
@@ -141,10 +117,5 @@ public class SVNClientManager {
     // let it clean up any resources it has allocated.
     client.dispose();
     client = null;
-  }
-
-  private void cacheClient(String key, ISVNClientAdapter client) {
-    if (cachedClients == null) cachedClients = new HashMap<String, ISVNClientAdapter>();
-    cachedClients.put(key, client);
   }
 }

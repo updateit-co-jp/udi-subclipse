@@ -1,0 +1,4 @@
+# Old cores can satisfy the feature's numeric version but still select SVNKit.
+requires.0.namespace = jp.updateit.subclipse.compatibility
+requires.0.name = javahl-only-core
+requires.0.range = [1.0.0,2.0.0)
