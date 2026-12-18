@@ -13,7 +13,6 @@
     tree.
 </p>
 <h2>SVN</h2>
-<h3><img src="../images/preferences-svn.png" width="643" height="532"> </h3>
 <h3>General SVN Settings</h3>
 <dl>
     <dt>Show revision comparisons in a dialog</dt>
@@ -47,16 +46,18 @@
         available log messages.
 </dd>
     </dl>
-<h3>    SVN Interface</h3>
+<h3>SVN Interface</h3>
 <p>
-    This setting controls whether SVN should utilise the JavaHL (JNI) or SVNKit
-    (Pure Java) interface when communicating with the SVN repository.
+    SVN operations require JavaHL (JNI). Opening this page does not confirm
+    that the native library can be loaded. See
+    <a href="../faq/faq.html#library-path">Troubleshooting JavaHL</a>.
 </p>
-<h3>    Configuration location</h3>
+<h3>Configuration location</h3>
 <p>
-    This setting specifies where the SVN configuration file is located.
-    Select either the default location or 
-an alternative location by pressing the <span class="control">Browse</span> button.
+    Use the default Subversion configuration directory or select a different
+    directory with <span class="control">Browse</span>. Select the directory,
+    not the <code>config</code> or <code>servers</code> file inside it.
+    See <a href="protocol.html">Support for SVN Protocols</a>.
 </p>
 <h2>    Console</h2>
 <p>

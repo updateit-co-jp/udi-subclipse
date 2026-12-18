@@ -8,8 +8,8 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 import org.apache.subversion.javahl.NativeResources;
 import org.apache.subversion.javahl.types.Version;
 import org.eclipse.core.runtime.FileLocator;
@@ -20,9 +20,9 @@ import org.tigris.subversion.svnclientadapter.ISVNClientAdapter;
 import org.tigris.subversion.svnclientadapter.javahl.JhlClientAdapter;
 import org.tigris.subversion.svnclientadapter.javahl.JhlClientAdapterFactory;
 
-/** JavaHL implementation managed by this site's Linux-specific fragment. */
+/** JavaHL implementation managed by this site's platform-specific fragment. */
 public final class BundledJavaHL implements ISVNClientWrapper {
-  private static final String NATIVE_ID = "jp.updateit.subclipse.javahl.linux.x86_64";
+  private static final String NATIVE_PREFIX = "jp.updateit.subclipse.javahl.";
   private static final String NATIVE_PROPERTY = "subversion.native.library";
   private static final String EXPECTED = "1.15.0";
   private static String loadError;
@@ -74,7 +74,8 @@ public final class BundledJavaHL implements ISVNClientWrapper {
       } catch (IOException | URISyntaxException | RuntimeException | LinkageError e) {
         failure = e;
         loadError = "Bundled JavaHL is unavailable: " + e.getMessage()
-            + "\nCheck the Linux x86_64 JavaHL feature and its native dependencies, then restart Eclipse.";
+            + "\nCheck the JavaHL feature for " + Platform.getOS() + " " + Platform.getOSArch()
+            + " and its native dependencies, then restart Eclipse.";
       }
       checked = true;
     }
@@ -87,15 +88,21 @@ public final class BundledJavaHL implements ISVNClientWrapper {
   }
 
   private static void load() throws IOException, URISyntaxException {
-    if (!Platform.OS_LINUX.equals(Platform.getOS()) || !Platform.ARCH_X86_64.equals(Platform.getOSArch())) {
-      throw new IllegalStateException("The JavaHL fragment requires Linux x86_64.");
+    String os = Platform.getOS();
+    String arch = Platform.getOSArch();
+    boolean mac = Platform.OS_MACOSX.equals(os);
+    boolean windows = Platform.OS_WIN32.equals(os) && Platform.ARCH_X86_64.equals(arch);
+    if (!windows && !(Platform.OS_LINUX.equals(os) && Platform.ARCH_X86_64.equals(arch))
+        && !(mac && (Platform.ARCH_AARCH64.equals(arch) || Platform.ARCH_X86_64.equals(arch)))) {
+      throw new IllegalStateException("Unsupported JavaHL platform: " + os + " " + arch);
     }
-    Bundle fragment = Platform.getBundle(NATIVE_ID);
+    Bundle fragment = Platform.getBundle(NATIVE_PREFIX + os + "." + arch);
     if (fragment == null || fragment.getEntry("native/") == null) {
-      throw new IllegalStateException("The Linux x86_64 JavaHL fragment is missing.");
+      throw new IllegalStateException("Missing JavaHL fragment for " + os + " " + arch + ".");
     }
     Path dir = Path.of(FileLocator.toFileURL(fragment.getEntry("native/")).toURI()).toRealPath();
-    Path jni = dir.resolve("libsvnjavahl-1.so").toRealPath();
+    String suffix = windows ? ".dll" : mac ? ".dylib" : ".so";
+    Path jni = dir.resolve("libsvnjavahl-1" + suffix).toRealPath();
     if (!jni.startsWith(dir)) {
       throw new IllegalStateException("The JNI file is outside its installed fragment.");
     }
@@ -107,9 +114,17 @@ public final class BundledJavaHL implements ISVNClientWrapper {
         throw new IllegalStateException("Remove -D" + NATIVE_PROPERTY
             + " from the Eclipse launch options to use the bundled JavaHL.");
       }
+      if (windows) {
+        WindowsNativeLibraries.load(jni);
+        checkNativePaths(dir, jni, true);
+      }
       // Limit the setting to initialization and restore it even when JavaHL fails to load.
       System.setProperty(NATIVE_PROPERTY, jni.toString());
       try {
+        // JavaHL retries by library name if loading the specified path fails. Load it
+        // first in this bundle's class loader so a missing dependency stops here.
+        System.load(jni.toString());
+        checkNativePaths(dir, jni, true);
         NativeResources.loadNativeLibrary();
       } finally {
         if (external == null) {
@@ -135,27 +150,21 @@ public final class BundledJavaHL implements ISVNClientWrapper {
     }
   }
 
-  private static void checkNativePaths(Path dir, Path jni, boolean loaded) throws IOException {
-    Set<Path> mapped = new HashSet<>();
+  private static List<String> linuxLibraryPaths() throws IOException {
+    List<String> paths = new ArrayList<>();
     for (String line : Files.readAllLines(Path.of("/proc/self/maps"))) {
       String[] columns = line.split("\\s+", 6);
-      if (columns.length < 6 || !columns[5].startsWith("/")) {
-        continue;
-      }
-      Path path = Path.of(columns[5]);
-      String name = path.getFileName().toString();
-      if (name.startsWith("libsvn_") || name.startsWith("libsvnjavahl")) {
-        mapped.add(path.toRealPath());
-      }
+      if (columns.length == 6 && columns[5].startsWith("/")) paths.add(columns[5]);
     }
-    boolean jniMapped = mapped.remove(jni);
-    if (mapped.stream().anyMatch(p -> !p.startsWith(dir)
-        || p.getFileName().toString().startsWith("libsvnjavahl"))) {
-      throw new IllegalStateException("Another Subversion native library is already loaded.");
-    }
-    if (loaded && (!jniMapped
-        || mapped.stream().noneMatch(p -> p.getFileName().toString().startsWith("libsvn_client-")))) {
-      throw new IllegalStateException("Bundled JNI or libsvn_client was not loaded.");
-    }
+    return paths;
+  }
+
+  private static void checkNativePaths(Path dir, Path jni, boolean loaded) throws IOException {
+    List<String> paths = switch (Platform.getOS()) {
+      case Platform.OS_MACOSX -> MacLibraryPaths.read();
+      case Platform.OS_WIN32 -> WindowsNativeLibraries.read();
+      default -> linuxLibraryPaths();
+    };
+    NativeLibraryInventory.verify(dir, jni, loaded, paths);
   }
 }

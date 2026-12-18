@@ -12,3 +12,6 @@ buildNumber.properties
 
 /bundles/svnapi.javahl/lib/
 /bundles/svnapi.javahl.linux.x86_64/native/
+/bundles/svnapi.javahl.macosx.aarch64/native/
+/bundles/svnapi.javahl.macosx.x86_64/native/
+/bundles/svnapi.javahl.win32.x86_64/native/

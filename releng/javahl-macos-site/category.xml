@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site>
+   <feature id="org.tigris.subversion.subclipse" version="4.3.5.qualifier">
+      <category name="Subclipse"/>
+   </feature>
+   <feature id="jp.updateit.subclipse.javahl.macosx" version="1.15.0.qualifier">
+      <category name="Subclipse"/>
+   </feature>
+   <category-def name="Subclipse" label="udi-subclipse (macOS JavaHL)"/>
+</site>

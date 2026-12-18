@@ -97,7 +97,8 @@ jobs:
         trap 'rm -rf -- "$staging"' EXIT
         bash releng/javahl/fetch-javahl.sh linux-x86_64 --out "$staging"
         d="$staging/linux-x86_64"
-        bash releng/javahl/stage-linux.sh "$d/lib/svn-javahl.jar" "$d/native" "$d/native/libsvnjavahl-1.so" \
+        python3 releng/javahl/test_stage_linux.py
+        bash releng/javahl/stage-linux.sh --run-smoke "$d/lib/svn-javahl.jar" "$d/native" "$d/native/libsvnjavahl-1.so" \
           "$d/LICENSE" "$d/NOTICE" "$d/PROVENANCE.md"
 
     - name: Build with Maven
@@ -110,15 +111,15 @@ jobs:
         fi
         ./mvnw -B -ntp "${profile[@]}" clean verify
         python3 releng/verify-site.py "${verify[@]}"
-        python3 -B releng/verify-adapter-notices.py releng/update-site/target/*.zip
-        if [[ "$WITH_JAVAHL" == true ]]; then
-          python3 -B releng/verify-adapter-notices.py --javahl releng/javahl-site/target/*.zip
-        fi
+        python3 releng/verify-svnkit-free.py releng/update-site/target/*.zip
         ARTIFACT_PATHNAME=$(realpath ./releng/update-site/target/*.zip)
         ARTIFACT_NAME=$(basename $ARTIFACT_PATHNAME .zip)
         echo ARTIFACT_PATHNAME=$ARTIFACT_PATHNAME >> $GITHUB_ENV
         echo ARTIFACT_NAME=$ARTIFACT_NAME >> $GITHUB_ENV
         if [[ "$WITH_JAVAHL" == true ]]; then
+          python3 releng/verify-svnkit-free.py releng/javahl-site/target/*.zip
+          python3 releng/javahl/test_verify_linux_notices.py
+          python3 releng/javahl/verify_linux_notices.py releng/javahl-site/target/*.zip
           JAVAHL_PATHNAME=$(realpath ./releng/javahl-site/target/*.zip)
           echo JAVAHL_PATHNAME=$JAVAHL_PATHNAME >> $GITHUB_ENV
           echo JAVAHL_NAME=$(basename $JAVAHL_PATHNAME .zip) >> $GITHUB_ENV
@@ -132,6 +133,44 @@ jobs:
         else
           bash releng/verify-platform.sh
         fi
+
+    - name: Test JavaHL client selection
+      run: sh tests/client-adapter/run.sh
+
+    - name: Verify adapter notices in packaged update sites
+      run: |
+        python3 -B releng/verify-adapter-notices.py "$ARTIFACT_PATHNAME"
+        if [[ "$WITH_JAVAHL" == true ]]; then
+          python3 -B releng/verify-adapter-notices.py --javahl "$JAVAHL_PATHNAME"
+        fi
+
+    - name: Get pinned dev1-only p2 dependency fixture
+      if: github.event_name == 'pull_request' && env.WITH_JAVAHL == 'true'
+      uses: actions/checkout@v5
+      with:
+        repository: subclipse/svnkit-updates
+        ref: b6e566e81dae16ad99f738b2b1f86895a52345f5
+        path: .legacy-p2-fixture
+        sparse-checkout: 1.8.12
+        persist-credentials: false
+
+    - name: Exercise Linux Eclipse installation, dev1 migration and no fallback
+      if: github.event_name == 'pull_request' && env.WITH_JAVAHL == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        sudo apt-get install -y xvfb
+        cd "$RUNNER_TEMP"
+        eclipse=eclipse-platform-4.36-linux-gtk-x86_64.tar.gz
+        legacy=subclipse-v5.0.0-dev1.zip
+        curl -fLsS --retry 3 -o "$eclipse" "https://archive.eclipse.org/eclipse/downloads/drops4/R-4.36-202505281830/$eclipse"
+        printf '%s  %s\n' cbd9055e959bd951d0cc52d9511db7ce6409618e4cba06a7f8f8f043510f3fd6ce2ddc846e8db5a52f79c941b41db6e78ed249bb4355999f22999f2ac9d6a67d "$eclipse" | sha512sum -c -
+        gh release download v5.0.0-dev1 --repo updateit-co-jp/udi-subclipse --pattern "$legacy"
+        printf '%s  %s\n' 74594365b5086b49026d42156299633484434137b05600b1ce079b9f2f84fb38 "$legacy" | sha256sum -c -
+        xvfb-run -a python3 -B "$GITHUB_WORKSPACE/releng/javahl/test_linux_eclipse.py" \
+          --eclipse "$eclipse" --site "$JAVAHL_PATHNAME" --legacy "$legacy" \
+          --legacy-svnkit "$GITHUB_WORKSPACE/.legacy-p2-fixture/1.8.12" --work "$PWD/linux-p2-test"
 
     - name: Archive Update Site
       id: archive
@@ -158,9 +197,23 @@ jobs:
         path: release-assets/dropins.zip
         if-no-files-found: ignore
 
+  windows-release:
+    if: >-
+      vars.SUBCLIPSE_WINDOWS_RELEASE == 'true' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted) ||
+      github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/windows-javahl.yml
+    with:
+      mode: release
+      release_ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+
   attach-release:
-    if: github.event_name == 'release' || needs.build.outputs.prerelease != ''
-    needs: build
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((needs.windows-release.result == 'success' && needs.windows-release.outputs.site-id != '') ||
+       needs.windows-release.result == 'skipped') &&
+      (github.event_name == 'release' || needs.build.outputs.prerelease != '')
+    needs: [build, windows-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,6 +238,14 @@ jobs:
         merge-multiple: true
         path: site-javahl
 
+    - name: Download the approved Windows JavaHL update site
+      if: needs.windows-release.outputs.site-id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ needs.windows-release.outputs.site-id }}
+        merge-multiple: true
+        path: site-windows
+
     - name: Download this build's dropins archive
       if: needs.build.outputs.dropins-id != ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -199,6 +260,7 @@ jobs:
         RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
         PRERELEASE: ${{ needs.build.outputs.prerelease }}
         JAVAHL_SITE_ID: ${{ needs.build.outputs.javahl-site-id }}
+        WINDOWS_SITE_ID: ${{ needs.windows-release.outputs.site-id }}
         DROPINS_ID: ${{ needs.build.outputs.dropins-id }}
       run: |
         shopt -s nullglob
@@ -218,6 +280,15 @@ jobs:
           fi
           mv -- "${jfiles[0]}" "subclipse-javahl-$suffix.zip"
           assets+=("subclipse-javahl-$suffix.zip")
+        fi
+        if [[ -n "$WINDOWS_SITE_ID" ]]; then
+          winfiles=(site-windows/*.zip)
+          if (( ${#winfiles[@]} != 1 )) || [[ ! -s "${winfiles[0]}" ]]; then
+            echo '::error::Expected one verified Windows JavaHL ZIP'
+            exit 1
+          fi
+          mv -- "${winfiles[0]}" "subclipse-javahl-windows-x86_64-$suffix.zip"
+          assets+=("subclipse-javahl-windows-x86_64-$suffix.zip")
         fi
         if [[ -n "$DROPINS_ID" ]]; then
           if [[ ! -s dropins/dropins.zip ]]; then

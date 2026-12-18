@@ -10,18 +10,12 @@
   <maven.compiler.release>21</maven.compiler.release>
   <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   <eclipse-repo.url>https://download.eclipse.org/releases/2025-06/202506111000</eclipse-repo.url>
-  <svnkit-repo.url>https://subclipse.github.io/svnkit-updates/1.8.12</svnkit-repo.url>
  </properties>
 
  <repositories>
   <repository>
    <id>eclipse-2025-06</id>
    <url>${eclipse-repo.url}</url>
-   <layout>p2</layout>
-  </repository>
-  <repository>
-   <id>svnkit</id>
-   <url>${svnkit-repo.url}</url>
    <layout>p2</layout>
   </repository>
 

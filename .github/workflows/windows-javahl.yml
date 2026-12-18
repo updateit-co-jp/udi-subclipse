@@ -1,0 +1,134 @@
+name: Windows JavaHL p2
+
+on:
+  push:
+    branches: [feature/dots-86-windows-release-ci]
+  pull_request:
+    branches: [master, feature/dots-86-javahl-windows-p2, feature/dots-86-windows-release-ci]
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      release_ref:
+        type: string
+        required: true
+    outputs:
+      site-id:
+        value: ${{ jobs.windows.outputs.site-id }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      MODE: ${{ inputs.mode || 'candidate' }}
+    outputs:
+      site-id: ${{ steps.windows-archive.outputs.artifact-id }}
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        ref: ${{ inputs.release_ref || '' }}
+        persist-credentials: false
+    - uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: temurin
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+    - name: Stage the fixed Windows JavaHL input
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = python -B releng/javahl/prepare_windows_release.py --download-tag
+        if ($LASTEXITCODE -ne 0) { throw 'Read Windows JavaHL pin' }
+        $zip = 'javahl-1.15.0-windows-x86_64.zip'
+        gh release download $tag --repo updateit-co-jp/udi-javahl --pattern $zip --dir $env:RUNNER_TEMP
+        if ($LASTEXITCODE -ne 0) { throw 'Download pinned Windows JavaHL ZIP' }
+        python -B releng/javahl/prepare_windows_release.py (Join-Path $env:RUNNER_TEMP $zip) --mode $env:MODE
+        if ($LASTEXITCODE -ne 0) { throw 'Windows JavaHL preflight' }
+    - name: Test Windows JavaHL staging and real JVM
+      shell: pwsh
+      run: |
+        python -B releng/javahl/test_prepare_windows_release.py
+        if ($LASTEXITCODE -ne 0) { throw 'Windows input and approval tests' }
+        python -B releng/javahl/test_stage_windows.py
+        if ($LASTEXITCODE -ne 0) { throw 'Windows staging tests' }
+        python -B releng/javahl/test_smoke_platform.py
+        if ($LASTEXITCODE -ne 0) { throw 'Platform smoke regression tests' }
+        $inventory = Join-Path $env:RUNNER_TEMP 'windows-javahl-inventory-test'
+        $classes = Join-Path $inventory 'classes'
+        $markers = Join-Path $inventory 'markers'
+        New-Item -ItemType Directory -Path $classes, $markers | Out-Null
+        $package = 'bundles/svnapi.javahl/src/org/tigris/subversion/clientadapter/javahl'
+        javac -d $classes "$package/NativeLibraryNames.java" "$package/NativeLibraryInventory.java" releng/javahl/NativeLibraryInventoryTest.java
+        if ($LASTEXITCODE -ne 0) { throw 'Compile JavaHL native inventory checks' }
+        java -cp $classes org.tigris.subversion.clientadapter.javahl.NativeLibraryInventoryTest $markers
+        if ($LASTEXITCODE -ne 0) { throw 'JavaHL native inventory checks' }
+        # The smoke launcher expects only runtime DLLs, not the packaging notices.
+        $native = Join-Path $env:RUNNER_TEMP 'windows-javahl-native'
+        New-Item -ItemType Directory -Path $native | Out-Null
+        Copy-Item bundles/svnapi.javahl.win32.x86_64/native/*.dll $native
+        python -B releng/javahl/smoke_platform.py win32-x86_64 1.15.0 bundles/svnapi.javahl/lib/svn-javahl.jar $native
+        if ($LASTEXITCODE -ne 0) { throw 'Windows real JNI, native origin and FSFS smoke' }
+    - name: Build and inspect the Windows update-site ZIP
+      shell: pwsh
+      run: |
+        .\mvnw.cmd -B -ntp -Pjavahl-windows clean verify
+        if ($LASTEXITCODE -ne 0) { throw 'Windows p2 build' }
+        python -B releng/verify-site.py
+        if ($LASTEXITCODE -ne 0) { throw 'Standard update-site structure' }
+        python -B releng/javahl/verify_windows_site.py
+        if ($LASTEXITCODE -ne 0) { throw 'Windows JavaHL content, OS and architecture' }
+        $sites = @(Get-ChildItem releng/javahl-windows-site/target/*.zip)
+        $main = @(Get-ChildItem releng/update-site/target/*.zip)
+        if ($sites.Count -ne 1 -or $main.Count -ne 1) { throw 'Expected one ZIP per site' }
+        foreach ($z in @($sites[0], $main[0])) {
+          python -B releng/verify-svnkit-free.py $z.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'SVNKit-free ZIP validation' }
+        }
+        Get-FileHash -Algorithm SHA256 $sites[0].FullName
+        "WINDOWS_SITE=$($sites[0].FullName)" >> $env:GITHUB_ENV
+    - name: Get pinned dev1-only p2 dependency fixture
+      uses: actions/checkout@v5
+      with:
+        repository: subclipse/svnkit-updates
+        ref: b6e566e81dae16ad99f738b2b1f86895a52345f5
+        path: .legacy-p2-fixture
+        sparse-checkout: 1.8.12
+        persist-credentials: false
+    - name: Verify Eclipse new installation and dev1 upgrade
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $archive = 'eclipse-platform-4.36-win32-x86_64.zip'
+        $target = Join-Path $env:RUNNER_TEMP $archive
+        curl.exe -fLsS --retry 3 -o $target "https://archive.eclipse.org/eclipse/downloads/drops4/R-4.36-202505281830/$archive"
+        if ($LASTEXITCODE -ne 0) { throw 'Download Eclipse 4.36' }
+        if ((Get-FileHash -Algorithm SHA512 $target).Hash -ne '7f3b518aaa44836e5e1fa5d9e32a9a5a3725224e094b196e1f886d98149dc50b10d600e2d7951f89051295808852cf124825bac5759a81cc5f3c130c84e637eb') {
+          throw 'Eclipse 4.36 SHA-512 mismatch'
+        }
+        $legacy = 'subclipse-v5.0.0-dev1.zip'
+        gh release download v5.0.0-dev1 --repo updateit-co-jp/udi-subclipse --pattern $legacy --dir $env:RUNNER_TEMP
+        if ($LASTEXITCODE -ne 0) { throw 'Download dev1' }
+        $old = Join-Path $env:RUNNER_TEMP $legacy
+        if ((Get-FileHash -Algorithm SHA256 $old).Hash -ne '74594365b5086b49026d42156299633484434137b05600b1ce079b9f2f84fb38') {
+          throw 'Legacy site SHA-256 mismatch'
+        }
+        & ./releng/javahl/test-windows-eclipse.ps1 -SiteZip $env:WINDOWS_SITE -EclipseZip $target -LegacySiteZip $old -LegacySvnKitRepository (Join-Path $env:GITHUB_WORKSPACE '.legacy-p2-fixture/1.8.12') -TempDir (Join-Path $env:RUNNER_TEMP 'subclipse-p2-check')
+    - name: Archive approved Windows release asset only
+      if: inputs.mode == 'release'
+      id: windows-archive
+      uses: actions/upload-artifact@v5
+      with:
+        name: subclipse-javahl-windows-x86_64
+        path: ${{ env.WINDOWS_SITE }}
+        if-no-files-found: error

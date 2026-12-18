@@ -14,6 +14,7 @@ import com.collabnet.subversion.merge.ConflictResolution;
 import com.collabnet.subversion.merge.Messages;
 import java.io.File;
 import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.wizard.WizardPage;
@@ -29,6 +30,7 @@ import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
 import org.tigris.subversion.subclipse.core.resources.SVNWorkspaceRoot;
 import org.tigris.subversion.subclipse.ui.SVNUIPlugin;
+import org.tigris.subversion.subclipse.ui.conflicts.ConflictPath;
 import org.tigris.subversion.subclipse.ui.conflicts.MergeFileAssociation;
 import org.tigris.subversion.svnclientadapter.ISVNConflictResolver;
 import org.tigris.subversion.svnclientadapter.SVNConflictDescriptor;
@@ -76,18 +78,15 @@ public class ConflictHandlingWizardPage extends WizardPage {
     GridData data = new GridData(GridData.FILL_BOTH);
     composite.setLayoutData(data);
 
-    IResource conflictResource =
-        SVNWorkspaceRoot.getResourceFor(this.resource, new Path(conflictDescriptor.getPath()));
+    IPath path = new Path(conflictDescriptor.getPath());
+    IResource conflictResource = SVNWorkspaceRoot.getResourceFor(this.resource, path);
     Label label = new Label(composite, SWT.WRAP);
 
     if (conflictResource == null) {
-      String workspaceLocation = resource.getWorkspace().getRoot().getLocation().toString();
-      String relativePath;
-      if (conflictDescriptor.getPath().startsWith(workspaceLocation))
-        relativePath = conflictDescriptor.getPath().substring(workspaceLocation.length() + 1);
-      else relativePath = conflictDescriptor.getPath();
+      String relativePath =
+          ConflictPath.forDisplay(resource.getWorkspace().getRoot().getLocation(), path);
       label.setText(
-          Messages.ConflictHandlingWizardPage_resource + convertTempFileName(relativePath));
+          Messages.ConflictHandlingWizardPage_resource + relativePath);
     } else
       label.setText(
           Messages.ConflictHandlingWizardPage_resource
@@ -258,19 +257,19 @@ public class ConflictHandlingWizardPage extends WizardPage {
     if (conflictDescriptor.isTreeConflict())
       setMessage(
           "Tree conflict on "
-              + convertTempFileName(file.getName())
+              + file.getName()
               + "."); //$NON-NLS-1$ //$NON-NLS-1$ //$NON-NLS-2$
     else if (conflictDescriptor.getConflictKind() == SVNConflictDescriptor.Kind.property)
       setMessage(
           Messages.ConflictHandlingWizardPage_cannotMergeProperty
               + conflictDescriptor.getPropertyName()
               + Messages.ConflictHandlingWizardPage_forResource
-              + convertTempFileName(file.getName())
+              + file.getName()
               + "."); //$NON-NLS-1$
     else
       setMessage(
           Messages.ConflictHandlingWizardPage_cannotMerge
-              + convertTempFileName(file.getName())
+              + file.getName()
               + "."); //$NON-NLS-1$ //$NON-NLS-1$
 
     setControl(outerContainer);
@@ -312,23 +311,6 @@ public class ConflictHandlingWizardPage extends WizardPage {
 
   public void setResource(IResource resource) {
     this.resource = resource;
-  }
-
-  // This is a workaround for an SVNKit bug that is causing the
-  // conflict descriptor path to come in as a temp file path
-  // rather than the actual conflicted resource path.
-  private String convertTempFileName(String name) {
-    if (name.endsWith(".tmp")) { // $NON-NLS-1$
-      String newName = name.substring(0, name.length() - 4);
-      int index = newName.lastIndexOf("."); // $NON-NLS-1$
-      if (index != -1) {
-        if (newName.substring(index).indexOf("/") == -1) { // $NON-NLS-1$
-          newName = newName.substring(0, index);
-          return newName;
-        }
-      }
-    }
-    return name;
   }
 
   private boolean fileExists(String path) {

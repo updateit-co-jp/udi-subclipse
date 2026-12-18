@@ -18,6 +18,8 @@ import org.eclipse.ui.forms.widgets.Hyperlink;
 import org.tigris.subversion.subclipse.ui.Messages;
 
 public class LoadErrorDialog extends SvnDialog {
+  private static final String JAVAHL_INSTALLATION =
+      "https://github.com/subclipse/subclipse/wiki#javahl-installation"; // $NON-NLS-1$
   private String loadErrors;
 
   public LoadErrorDialog(Shell shell, String loadErrors) {
@@ -51,7 +53,7 @@ public class LoadErrorDialog extends SvnDialog {
     toolkit.setBackground(parent.getBackground());
     Hyperlink infoLink =
         toolkit.createHyperlink(
-            composite, "http://subclipse.tigris.org/wiki/JavaHL", SWT.NONE); // $NON-NLS-1$
+            composite, JAVAHL_INSTALLATION, SWT.NONE);
     infoLink.addHyperlinkListener(
         new HyperlinkAdapter() {
           public void linkActivated(HyperlinkEvent evt) {
@@ -59,7 +61,7 @@ public class LoadErrorDialog extends SvnDialog {
               PlatformUI.getWorkbench()
                   .getBrowserSupport()
                   .getExternalBrowser()
-                  .openURL(new URL("http://subclipse.tigris.org/wiki/JavaHL")); // $NON-NLS-1$
+                  .openURL(new URL(JAVAHL_INSTALLATION));
             } catch (Exception e) {
             }
           }

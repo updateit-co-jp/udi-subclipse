@@ -25,8 +25,27 @@ UI 内の [4 つのソースファイル](../bundles/subclipse.ui/src/org/tigris
 2. リリースタグをそのコミットに固定し、同じリリースにバイナリと対応ソースの入手先を掲載します。GitHub が同じタグから生成するソースアーカイブを利用できます。別ビルドの ZIP を添付したり、公開済みタグを付け替えたりしないでください。
 3. p2 サイトやミラーを単独で公開する場合も、公開されたサイトから該当するリリースタグまたはコミットのソースに到達できるようにします。パッケージ内の About とライセンス案内、第三者の原文や出所の表示を確認します。
 
+## svnClientAdapter の外部 JAR
+
+配布する Eclipse バンドルの版は、内包するライブラリの版とは異なります。下表の 2 点はこのリポジトリで再ビルドしていません。いずれも JAR 内の Maven POM で Apache License 2.0 を指定しており、インストール後も各バンドルの `about.html` から上流の固定版と `about_files/svnclientadapter-LICENSE.txt` を参照できます。
+
+| 収録先 | ファイルと版 | このフォークでの収録履歴 | 上流の照合先 |
+| --- | --- | --- | --- |
+| 標準・JavaHL 同梱候補の `org.tigris.subversion.clientadapter` | `lib/adapter-base-1.10.0.jar` | [3a746029](https://github.com/updateit-co-jp/udi-subclipse/commit/3a7460293813bfa1fe05f64675f6013b8567e2b4) | [base 1.10.0](https://github.com/subclipse/svnclientadapter/tree/a6a52ea29d3ad6ed112f0d0f12c886472768daf8/base) |
+| JavaHL 同梱候補の `jp.updateit.subclipse.javahl` | `lib/adapter-javahl.jar`（`vendor/adapter-javahl-1.9.4.jar` のコピー） | [a165d572](https://github.com/updateit-co-jp/udi-subclipse/commit/a165d57229720d909094601c9a6f36674d5b917b) | [javahl 1.9.4](https://github.com/subclipse/svnclientadapter/tree/46a8fce5b3d75c561dfd1e93aae3a4206b0d0492/javahl) |
+
+上流の照合先は JAR 内の POM とバイト単位で一致し、各モジュールの Java ソースのパスは JAR 内のトップレベルクラス名と一致しました。両版の [LICENSE.md](https://github.com/subclipse/svnclientadapter/blob/a6a52ea29d3ad6ed112f0d0f12c886472768daf8/LICENSE.md) は同一です。両 JAR と上記の固定版のソースツリーに独立した NOTICE ファイルはありません。この照合はバイナリを同じソースから再現できたことを意味しません。
+
+Eclipse の「インストール詳細」からプラグインの About を開くと、JAR 内の `about.html` と `about_files/` がローカルに展開されます。EPL 1.0 の対象部分については、このフォルダー内の `epl-v10.html` から、標準 feature と同じ本文をオフラインで参照できます。第三者のライセンスは別に確認してください。
+
+出荷候補の ZIP で次を実行すると、収録した JAR と上流のライセンス原文の SHA-256、About の版・出所・リンクを確認できます。依存を更新する際は出所と NOTICE の有無を改めて調べてください。
+
+```bash
+python3 releng/verify-adapter-notices.py releng/update-site/target/*.zip
+# JavaHL 同梱候補をビルドした場合のみ
+python3 releng/verify-adapter-notices.py --javahl releng/javahl-site/target/*.zip
+```
+
+Apache Subversion の `svn-javahl.jar`、JNI と共有ライブラリは別の配布物です。これらの来歴と再配布条件は[候補の準備手順](../releng/javahl/README.md)に従い、候補ごとに確認します。ビルド専用の Maven Wrapper は上記の p2 バンドルに含めません。
+
 参考: [EPL 1.0 §3](https://www.eclipse.org/legal/epl/epl-v10.html) ・ [GitHub リリースとタグのソースアーカイブ](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
-
-## プラグイン内のEPL 1.0とアダプターJARの通知
-
-Eclipse の「インストール詳細」にある各プラグインの About から、EPL 対象部分について、同じバンドル内の原文をオフラインで参照できます。Client Adapter と同梱 JavaHL アダプターの About では、別々に組み込んでいる上流の Apache 2.0 JAR の版、上流の固定ソース、SHA-256、原文も確認できます。上流の照合先は JAR 内の POM とパスを確認したもので、同一バイナリを再現できたという意味ではありません。この2点の JAR と対応する固定ソースツリーには独立した NOTICE はありません。別途同梱される SVNKit、JavaHL JNI/libsvn、画像の通知・配布条件は変更しません。

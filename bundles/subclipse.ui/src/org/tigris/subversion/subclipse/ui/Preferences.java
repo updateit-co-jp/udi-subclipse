@@ -11,6 +11,7 @@ package org.tigris.subversion.subclipse.ui;
 
 import java.io.File;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.util.IPropertyChangeListener;
@@ -38,17 +39,7 @@ public class Preferences implements IPropertyChangeListener {
    */
   public void initializeFromSettings() {
     setSvnClientConfigDir(store.getString(ISVNUIConstants.PREF_SVNCONFIGDIR));
-    setSvnClientInterface(store.getString(ISVNUIConstants.PREF_SVNINTERFACE));
     setSvnChangePathOnDemand(store.getBoolean(ISVNUIConstants.PREF_FETCH_CHANGE_PATH_ON_DEMAND));
-  }
-
-  /**
-   * set the svn client interface
-   *
-   * @param clientInterface
-   */
-  private void setSvnClientInterface(String clientInterface) {
-    SVNProviderPlugin.getPlugin().getSVNClientManager().setSvnClientInterface(clientInterface);
   }
 
   /**
@@ -57,48 +48,40 @@ public class Preferences implements IPropertyChangeListener {
    * @param configDir
    */
   private void setSvnClientConfigDir(String configDir) {
-    if (SVNUIPlugin.getPlugin().passwordStoresConfiguredOnLinux()
+    if (!SVNUIPlugin.TEST_MODE
+        && Activator.getDefault() != null
+        && Platform.OS_LINUX.equals(Platform.getOS())
         && !SVNUIPlugin.getPlugin()
             .getDialogSettings()
-            .getBoolean(UnsupportedPasswordStoresDialog.SETTING_DO_NOT_SHOW_AGAIN)) {
-      if (!SVNUIPlugin.TEST_MODE) {
-        ISVNClientWrapper clientWrapper = Activator.getDefault().getClientWrapper("javahl");
-        String version = null;
-        if (clientWrapper != null) {
-          version = clientWrapper.getVersionString();
-        }
-        boolean bugFixed =
-            version != null
-                && new SvnVersion(version).isNewerThanOrEqualTo(SvnVersion.VERSION_1_8_11);
-        if (!bugFixed) {
-          Display.getDefault()
-              .syncExec(
-                  new Runnable() {
-                    public void run() {
-                      UnsupportedPasswordStoresDialog dialog =
-                          new UnsupportedPasswordStoresDialog(
-                              Display.getDefault().getActiveShell());
-                      if (dialog.open() == UnsupportedPasswordStoresDialog.OK) {
-                        try {
-                          SVNUIPlugin.getPlugin().clearPasswordStoresFromConfiguration(false);
-                        } catch (Exception e) {
-                          SVNUIPlugin.log(IStatus.ERROR, e.getMessage(), e);
-                          MessageDialog.openError(
-                              Display.getDefault().getActiveShell(),
-                              Messages.Preferences_0,
-                              e.getMessage());
-                        }
-                      } else {
-                        SVNUIPlugin.getPlugin()
-                            .getDialogSettings()
-                            .put(
-                                UnsupportedPasswordStoresDialog.SETTING_DO_NOT_SHOW_AGAIN,
-                                dialog.isDoNotShowAgain());
-                      }
+            .getBoolean(UnsupportedPasswordStoresDialog.SETTING_DO_NOT_SHOW_AGAIN)
+        && requiresPasswordStoreWorkaround(
+            Activator.getDefault().getClientWrapper(Activator.JAVAHL_CLIENT))
+        && SVNUIPlugin.getPlugin().passwordStoresConfiguredOnLinux()) {
+      Display.getDefault()
+          .syncExec(
+              new Runnable() {
+                public void run() {
+                  UnsupportedPasswordStoresDialog dialog =
+                      new UnsupportedPasswordStoresDialog(Display.getDefault().getActiveShell());
+                  if (dialog.open() == UnsupportedPasswordStoresDialog.OK) {
+                    try {
+                      SVNUIPlugin.getPlugin().clearPasswordStoresFromConfiguration(false);
+                    } catch (Exception e) {
+                      SVNUIPlugin.log(IStatus.ERROR, e.getMessage(), e);
+                      MessageDialog.openError(
+                          Display.getDefault().getActiveShell(),
+                          Messages.Preferences_0,
+                          e.getMessage());
                     }
-                  });
-        }
-      }
+                  } else {
+                    SVNUIPlugin.getPlugin()
+                        .getDialogSettings()
+                        .put(
+                            UnsupportedPasswordStoresDialog.SETTING_DO_NOT_SHOW_AGAIN,
+                            dialog.isDoNotShowAgain());
+                  }
+                }
+              });
     }
 
     SVNProviderPlugin plugin = SVNProviderPlugin.getPlugin();
@@ -111,13 +94,24 @@ public class Preferences implements IPropertyChangeListener {
     }
   }
 
+  // A missing provider is not evidence of an affected JavaHL version.
+  static boolean requiresPasswordStoreWorkaround(ISVNClientWrapper client) {
+    if (client == null) return false;
+    try {
+      String version = client.getVersionString();
+      return version != null
+          && !new SvnVersion(version).isNewerThanOrEqualTo(SvnVersion.VERSION_1_8_11);
+    } catch (NumberFormatException e) {
+      SVNUIPlugin.log(IStatus.WARNING, Policy.bind("SVNPreferencePage.clientLoadFailed"), e);
+    } catch (LinkageError e) {
+      SVNUIPlugin.log(IStatus.WARNING, Policy.bind("SVNPreferencePage.clientLoadFailed"), e);
+    }
+    return false;
+  }
+
   /** @see IPropertyChangeListener#propertyChange(PropertyChangeEvent) */
   public void propertyChange(PropertyChangeEvent event) {
     String property = event.getProperty();
-    if (property == ISVNUIConstants.PREF_SVNINTERFACE) {
-      String newValue = (String) event.getNewValue();
-      setSvnClientInterface(newValue);
-    }
     if (property == ISVNUIConstants.PREF_SVNCONFIGDIR) {
       String configDir = (String) event.getNewValue();
       setSvnClientConfigDir(configDir);

@@ -54,7 +54,6 @@ import org.osgi.service.prefs.BackingStoreException;
 import org.tigris.subversion.subclipse.core.ISVNRemoteFile;
 import org.tigris.subversion.subclipse.core.ISVNRemoteFolder;
 import org.tigris.subversion.subclipse.core.ISVNRepositoryLocation;
-import org.tigris.subversion.subclipse.core.SVNClientManager;
 import org.tigris.subversion.subclipse.core.SVNProviderPlugin;
 import org.tigris.subversion.subclipse.core.SVNStatus;
 import org.tigris.subversion.subclipse.core.resources.BaseResourceStorageFactory;
@@ -99,8 +98,6 @@ public class SVNUIPlugin extends AbstractUIPlugin {
       SVNUIPlugin.ID + ".P_DECORATORS_CHANGED"; // $NON-NLS-1$
   /** The singleton plug-in instance */
   private static SVNUIPlugin plugin;
-
-  private static boolean loadErrorHandled = false;
 
   /** The repository manager */
   private RepositoryManager repositoryManager;
@@ -347,33 +344,21 @@ public class SVNUIPlugin extends AbstractUIPlugin {
     if (log) SVNUIPlugin.log(status);
     // Create a runnable that will display the error status
 
-    String svnInterface =
-        SVNUIPlugin.getPlugin().getPreferenceStore().getString(ISVNUIConstants.PREF_SVNINTERFACE);
-    boolean loadError =
-        svnInterface.equals("javahl")
-            && status != null
-            && status.getMessage() != null
-            && status.getMessage().equals(SVNClientManager.UNABLE_TO_LOAD_DEFAULT_CLIENT);
-
-    if (!loadError || loadErrorHandled) {
-      final String displayTitle = title;
-      final String displayMessage = message;
-      final IStatus displayStatus = status;
-      final IOpenableInShell openable =
-          new IOpenableInShell() {
-            public void open(Shell shell) {
-              if (displayStatus.getSeverity() == IStatus.INFO && !displayStatus.isMultiStatus()) {
-                MessageDialog.openInformation(
-                    shell, Policy.bind("information"), displayStatus.getMessage()); // $NON-NLS-1$
-              } else {
-                ErrorDialog.openError(shell, displayTitle, displayMessage, displayStatus);
-              }
+    final String displayTitle = title;
+    final String displayMessage = message;
+    final IStatus displayStatus = status;
+    final IOpenableInShell openable =
+        new IOpenableInShell() {
+          public void open(Shell shell) {
+            if (displayStatus.getSeverity() == IStatus.INFO && !displayStatus.isMultiStatus()) {
+              MessageDialog.openInformation(
+                  shell, Policy.bind("information"), displayStatus.getMessage()); // $NON-NLS-1$
+            } else {
+              ErrorDialog.openError(shell, displayTitle, displayMessage, displayStatus);
             }
-          };
-      openDialog(providedShell, openable, flags);
-    }
-
-    if (loadError) loadErrorHandled = true;
+          }
+        };
+    openDialog(providedShell, openable, flags);
 
     // return the status we display
     return status;
@@ -624,10 +609,6 @@ public class SVNUIPlugin extends AbstractUIPlugin {
 
   public boolean passwordStoresConfiguredOnLinux() {
     if (System.getProperty("os.name").toLowerCase().indexOf("linux") == -1) {
-      return false;
-    }
-    String svnInterface = getPreferenceStore().getString(ISVNUIConstants.PREF_SVNINTERFACE);
-    if (svnInterface != null && !svnInterface.equals("javahl")) {
       return false;
     }
     boolean passwordStoresFound = false;

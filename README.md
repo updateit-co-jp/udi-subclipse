@@ -13,14 +13,15 @@ Eclipse 用の Subversion チームプロバイダーです。[Subclipse](https:
 - Eclipse の起動に **Java 21 以上**が必要です。ワークスペースの各プロジェクトで設定する Java のバージョンとは別です。
 - 対応する下限は **Eclipse Platform 4.36 (2025-06)** です。4.35 でも Java 21 は使用できますが、[Codex for Eclipse](https://github.com/updateit-co-jp/codex-for-eclipse-plugin) と検証基準を揃えるため 4.36 を採用しています。4.35 以前の IDE では先に Eclipse を更新してください。
 - この下限は本体とオプションの各 feature に適用します。Graph は GEF、Mylyn 連携は Mylyn 4.7 以降の 4.x 系が必要です。
+- 標準の更新サイトに含まれるのは本体・Graph・Mylyn 連携です。SVNKit のアダプターは含みません。SVN 操作には Eclipse 用の JavaHL アダプターと、実行環境に合ったネイティブライブラリが別途必要です。
 - JavaHL 同梱版は Linux GTK x86_64 向けです。APR、Serf などの共有ライブラリは OS が提供します。同梱版では Eclipse を起動する環境にこれらのライブラリが必要です。
 
 ## 構成
 
 | 場所 | 内容 |
 | --- | --- |
-| `bundles/` | プラグイン本体。`subclipse.core` / `subclipse.ui` / `subclipse.merge` / `subclipse.graph` / `subclipse.mylyn` / `subclipse.doc`、SVN API 層の `svnapi.core` / `svnapi.svnkit` |
-| `features/` | Eclipse feature。`feature.subclipse`(本体)、`feature.graph`、`feature.mylyn`、`feature.svnkit` |
+| `bundles/` | プラグイン本体。`subclipse.core` / `subclipse.ui` / `subclipse.merge` / `subclipse.graph` / `subclipse.mylyn` / `subclipse.doc`、SVN API 層の `svnapi.core`、同梱 JavaHL アダプターの `svnapi.javahl` |
+| `features/` | Eclipse feature。`feature.subclipse`(本体)、`feature.graph`、`feature.mylyn` |
 | `releng/` | ビルド・検証・配布用の設定。更新サイト、JavaHL、リリース、テスト、検証スクリプトなど |
 | `docs/` | ドキュメント([対応ソースの案内](docs/release-source.md)) |
 
@@ -32,6 +33,8 @@ Eclipse 用の Subversion チームプロバイダーです。[Subclipse](https:
 - `subclipse-javahl-<tag>.zip` がある場合、Linux GTK x86_64 では同梱版を選べます。Subclipse 本体と「udi-subclipse JavaHL (Linux x86_64)」をインストールします。共有ライブラリと起動時のエラーの調べ方は [JavaHL の案内](releng/javahl/README.md) を参照してください。
 - `subclipse-dropins-<tag>.zip` は管理者が Eclipse の `dropins/` に展開する本体用 ZIP です。Graph、Mylyn 連携、SVN クライアントアダプターは収録しません。SVN を使う場合は対応する JavaHL アダプターとネイティブライブラリを別途導入してください。
 - ZIP に対応する `.zip.sha256` がある場合は、同じディレクトリに保存し、`sha256sum -c <ファイル名>.zip.sha256` で照合できます。
+
+この更新サイトは、旧環境に別途インストールされた SVNKit を自動で削除しません。既存の Eclipse を更新する場合は、必要な JavaHL が利用できることを先に確認してください。
 
 ## ビルド
 

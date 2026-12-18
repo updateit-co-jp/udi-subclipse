@@ -1,0 +1,4 @@
+# Capability introduced by the core that always selects the managed JavaHL adapter.
+provides.0.namespace = jp.updateit.subclipse.compatibility
+provides.0.name = javahl-only-core
+provides.0.version = 1.0.0
