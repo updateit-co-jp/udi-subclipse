@@ -1,0 +1,10 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: udi-subclipse JavaHL Native Libraries for macOS x86_64
+Bundle-SymbolicName: jp.updateit.subclipse.javahl.macosx.x86_64
+Bundle-Version: 1.15.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Fragment-Host: jp.updateit.subclipse.javahl;bundle-version="[1.15.0,1.16.0)"
+Eclipse-PlatformFilter: (&(osgi.os=macosx)(osgi.ws=cocoa)(osgi.arch=x86_64))
+Bundle-NativeCode: native/libsvnjavahl-1.dylib;osname=MacOSX;processor=x86-64
+Eclipse-BundleShape: dir

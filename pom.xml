@@ -26,5 +26,30 @@
                 <module>releng/javahl-site</module>
             </modules>
         </profile>
+        <profile>
+            <id>javahl-macos</id>
+            <modules>
+                <module>bundles/svnapi.javahl</module>
+                <module>bundles/svnapi.javahl.macosx.aarch64</module>
+                <module>bundles/svnapi.javahl.macosx.x86_64</module>
+                <module>features/feature.javahl.macosx</module>
+                <module>releng/javahl-macos-site</module>
+            </modules>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.eclipse.tycho</groupId>
+                        <artifactId>target-platform-configuration</artifactId>
+                        <version>${tycho.version}</version>
+                        <configuration>
+                            <environments>
+                                <environment><os>macosx</os><ws>cocoa</ws><arch>aarch64</arch></environment>
+                                <environment><os>macosx</os><ws>cocoa</ws><arch>x86_64</arch></environment>
+                            </environments>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 </project>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="jp.updateit.subclipse.javahl.macosx"
+      label="udi-subclipse JavaHL (macOS)"
+      version="1.15.0.qualifier"
+      provider-name="update it, Inc."
+      os="macosx"
+      ws="cocoa"
+      arch="aarch64,x86_64">
+   <description>Native Apache Subversion JavaHL adapter for macOS.</description>
+   <license url="licenses/epl-v10.html">The Eclipse integration is under the Eclipse Public License v1.0.
+The JavaHL adapter uses svnClientAdapter adapter-javahl 1.9.4 under the Apache License, Version 2.0.
+See LICENSE, NOTICE and PROVENANCE.md in the native fragment for the terms and provenance of Apache Subversion JavaHL and its dependencies.</license>
+   <requires>
+      <import feature="org.eclipse.platform" version="4.36.0" match="greaterOrEqual"/>
+      <import feature="org.tigris.subversion.subclipse" version="4.3.5" match="greaterOrEqual"/>
+   </requires>
+   <plugin id="jp.updateit.subclipse.javahl" version="0.0.0" unpack="false"/>
+   <plugin id="jp.updateit.subclipse.javahl.macosx.aarch64" version="0.0.0" fragment="true" unpack="true" os="macosx" ws="cocoa" arch="aarch64"/>
+   <plugin id="jp.updateit.subclipse.javahl.macosx.x86_64" version="0.0.0" fragment="true" unpack="true" os="macosx" ws="cocoa" arch="x86_64"/>
+</feature>
