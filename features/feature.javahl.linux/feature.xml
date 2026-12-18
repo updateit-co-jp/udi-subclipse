@@ -8,7 +8,9 @@
       ws="gtk"
       arch="x86_64">
    <description>Native Apache Subversion JavaHL adapter for Linux x86_64.</description>
-   <license url="licenses/epl-v10.html">Eclipse Public License v1.0. See the native fragment for the Apache Subversion release notice and provenance.</license>
+   <license url="licenses/epl-v10.html">The Eclipse integration is under the Eclipse Public License v1.0.
+The JavaHL adapter bundle includes svnClientAdapter adapter-javahl 1.9.4 under the Apache License, Version 2.0; see its about.html and about_files/svnclientadapter-LICENSE.txt.
+For Apache Subversion JavaHL and its native libraries, see the license, notice and provenance in the Linux fragment.</license>
    <requires>
       <import feature="org.eclipse.platform" version="4.36.0" match="greaterOrEqual"/>
       <import feature="org.tigris.subversion.subclipse" version="4.3.5" match="greaterOrEqual"/>

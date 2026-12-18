@@ -1,3 +1,8 @@
+# Keep upstream license files byte-identical in update sites on all platforms.
+bundles/svnapi.*/about_files/svnclientadapter-LICENSE.txt -text
+bundles/*/about_files/epl-v10.html -text
+features/*/licenses/epl-v10.html -text
+
 mvnw.cmd text eol=crlf
 # Keep the archived upstream notice byte-for-byte, including CRLF.
 bundles/subclipse.ui/about_files/subversive/UPSTREAM-ABOUT.html -text

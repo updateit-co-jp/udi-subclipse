@@ -1,6 +1,6 @@
 # SVNKit 撤廃の出荷前検査
 
-[#1](https://github.com/updateit-co-jp/udi-subclipse/issues/1) の検査手順。現在の更新サイトにはまだ SVNKit 専用 feature とアダプターが含まれる。撤廃は、[#2](https://github.com/updateit-co-jp/udi-subclipse/issues/2) の JavaHL 同梱と [#23](https://github.com/updateit-co-jp/udi-subclipse/pull/23) の JavaHL 限定選択とを組み合わせて検証する。
+[#1](https://github.com/updateit-co-jp/udi-subclipse/issues/1) の検査手順。配布物からの撤廃は、[#2](https://github.com/updateit-co-jp/udi-subclipse/issues/2) の JavaHL 同梱と [#23](https://github.com/updateit-co-jp/udi-subclipse/pull/23) の JavaHL 限定選択とを組み合わせて検証する。
 
 ## 更新サイト ZIP
 
@@ -13,7 +13,7 @@ python3 releng/verify-svnkit-free.py releng/update-site/target/*.zip
 
 検査は p2 の IU、依存、更新サイト参照（`p2.mirrorsURL`・`p2.mirrorsBaseURL` を含む）に加え、feature／バンドルのメタデータと JAR 内のクラス名・入れ子の JAR を調べる。残存箇所を出力して終了コード 1、メタデータの欠落や破損、p2 XML のルートが `repository` 以外の場合は 2。ライセンス通知や説明文での言及だけは依存とみなさない。外部サイトへアクセスせず、既存の Eclipse にも変更を加えない。
 
-この検査の合格は SVNKit が配布物に残っていないことの確認であり、JavaHL が入っていること、JNI がロードできること、p2 のインストールや更新が通ることは保証しない。既存の Java 21／Eclipse 下限検査は別に行う。バンドル構成が変わる際は `releng/verify-site.py` の期待するバンドル・feature 数も見直す。現在は撤廃前の ZIP が不合格になるため、通常の CI に必須条件としては追加しない。
+この検査の合格は SVNKit が配布物に残っていないことの確認であり、JavaHL が入っていること、JNI がロードできること、p2 のインストールや更新が通ることは保証しない。既存の Java 21／Eclipse 下限検査は別に行う。バンドル構成が変わる際は `releng/verify-site.py` の期待するバンドル・feature 数も見直す。CI では標準 ZIP と、生成した場合は Linux JavaHL 同梱用の ZIP の両方を検査する。
 
 検査コード自体の回帰試験：
 

@@ -97,7 +97,8 @@ jobs:
         trap 'rm -rf -- "$staging"' EXIT
         bash releng/javahl/fetch-javahl.sh linux-x86_64 --out "$staging"
         d="$staging/linux-x86_64"
-        bash releng/javahl/stage-linux.sh "$d/lib/svn-javahl.jar" "$d/native" "$d/native/libsvnjavahl-1.so" \
+        python3 releng/javahl/test_stage_linux.py
+        bash releng/javahl/stage-linux.sh --run-smoke "$d/lib/svn-javahl.jar" "$d/native" "$d/native/libsvnjavahl-1.so" \
           "$d/LICENSE" "$d/NOTICE" "$d/PROVENANCE.md"
 
     - name: Build with Maven
@@ -110,11 +111,15 @@ jobs:
         fi
         ./mvnw -B -ntp "${profile[@]}" clean verify
         python3 releng/verify-site.py "${verify[@]}"
+        python3 releng/verify-svnkit-free.py releng/update-site/target/*.zip
         ARTIFACT_PATHNAME=$(realpath ./releng/update-site/target/*.zip)
         ARTIFACT_NAME=$(basename $ARTIFACT_PATHNAME .zip)
         echo ARTIFACT_PATHNAME=$ARTIFACT_PATHNAME >> $GITHUB_ENV
         echo ARTIFACT_NAME=$ARTIFACT_NAME >> $GITHUB_ENV
         if [[ "$WITH_JAVAHL" == true ]]; then
+          python3 releng/verify-svnkit-free.py releng/javahl-site/target/*.zip
+          python3 releng/javahl/test_verify_linux_notices.py
+          python3 releng/javahl/verify_linux_notices.py releng/javahl-site/target/*.zip
           JAVAHL_PATHNAME=$(realpath ./releng/javahl-site/target/*.zip)
           echo JAVAHL_PATHNAME=$JAVAHL_PATHNAME >> $GITHUB_ENV
           echo JAVAHL_NAME=$(basename $JAVAHL_PATHNAME .zip) >> $GITHUB_ENV
